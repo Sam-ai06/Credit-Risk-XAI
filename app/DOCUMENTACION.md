@@ -100,7 +100,7 @@ Con un perfil casi vacío (solo el monto del préstamo), el modelo da ~68 % de r
 ### Qué se hizo
 - `app/prediccion.py` (sin Streamlit): `cargar()` lee el Pipeline y el JSON; `evaluar()` devuelve el puntaje de riesgo y el dictamen; `alinear()` deja la fila con las columnas exactas del modelo; `avisos_version()` compara versiones de scikit-learn.
 - `app/app.py` actualizado: carga el modelo una sola vez (`st.cache_resource`), muestra en la barra lateral el modelo y sus métricas de test, y debajo del formulario el **puntaje de riesgo**, el **umbral**, el **dictamen** (riesgo alto/bajo) y un mensaje de recomendación. La fila de 26 columnas pasó a un desplegable.
-- `app/probar_modelo.py`: prueba automática del paso.
+- La verificación de este paso (que el modelo carga, que sus columnas coinciden con `entrada.py` y que predice con solicitudes reales) la hace ahora `app/probar_casos.py` (ver Paso 4). El script `probar_modelo.py`, usado al desarrollar este paso, se eliminó por quedar reemplazado.
 
 ### Por qué así
 1. **`alinear()` usa `modelo.feature_names_in_`.** Así el simulador siempre entrega al modelo exactamente las columnas con las que se entrenó. Si el equipo quita una columna (por ejemplo `YOJ_MONTHS`), sobra en la fila y se descarta sin error; si añade una (por ejemplo ratios), el error dice qué columna falta y que hay que actualizar `entrada.py`. Evita fallos silenciosos.
@@ -110,8 +110,8 @@ Con un perfil casi vacío (solo el monto del préstamo), el modelo da ~68 % de r
 5. **El resultado se actualiza en vivo** al cambiar cualquier campo; no hay botón, para que el analista vea el efecto de cada dato (por ejemplo, marcar `DEBTINC` como no disponible).
 
 ### Cómo instalarlo y probarlo (desde la raíz del repo)
-1. Copiar `prediccion.py`, `probar_modelo.py` y el nuevo `app.py` a `app/` (reemplaza el `app.py` anterior).
-2. `python app/probar_modelo.py` debe mostrar `Columnas del modelo == columnas de entrada.py: True`, una tabla con puntaje y dictamen de 7 solicitudes reales y las dos comprobaciones «OK» finales.
+1. Tener `prediccion.py` y `app.py` en `app/`, y el modelo exportado en `models/` (Paso 2a).
+2. `python app/probar_casos.py` (ver Paso 4) debe terminar con `OK: pruebas del Paso 4 terminadas.`
 3. `streamlit run app/app.py`. Debe verse la barra lateral con el modelo y sus métricas, y el bloque «Resultado del modelo» bajo el formulario.
 
 ### Qué debe verse al probar el simulador
@@ -119,8 +119,8 @@ Con un perfil casi vacío (solo el monto del préstamo), el modelo da ~68 % de r
 - Subir `DELINQ` a 5 o más debe subir el puntaje de forma clara.
 - Marcar «No disponible» en `DEBTINC` o en `VALUE` debe subirlo mucho.
 
-### Limitación al interpretar `probar_modelo.py`
-Las filas de ejemplo salen de todo el CSV, así que algunas estuvieron en el entrenamiento y sus puntajes se ven mejores de lo que sería con solicitudes nuevas. Para evaluar el modelo se usan las métricas del conjunto de test (barra lateral).
+### Cómo interpretar los puntajes
+Para evaluar el modelo se usan las métricas del conjunto de **test** (barra lateral) y las solicitudes de prueba de `probar_casos.py`. Las solicitudes que el modelo vio al entrenar darían puntajes mejores de lo que sería con solicitudes nuevas, por eso los casos de demostración salen solo del conjunto de prueba.
 
 ---
 
@@ -187,3 +187,19 @@ En el entorno donde se escribió el código no estaban instaladas `shap` ni Ligh
 
 ### Qué se probó aquí
 Con un modelo Random Forest como sustituto (LightGBM no estaba disponible), las tres pruebas pasaron y los 6 casos se generaron y son cargables. La pantalla de Streamlit y el botón «Cargar» no pudieron abrirse aquí, así que se verifican en el Codespace.
+
+---
+
+## Archivos de `app/`
+
+| Archivo | Para qué sirve |
+|---|---|
+| `app.py`, `entrada.py`, `prediccion.py`, `explicacion.py` | El simulador. Sin ellos la app no corre. |
+| `exportar_modelo.py` | Regenera `models/modelo_final.joblib` y su JSON. Volver a correrlo si el equipo cambia el modelo final. |
+| `casos.py`, `generar_casos_demo.py`, `casos_demo.csv` | Casos reales de demostración. Regenerarlos si cambia el modelo. |
+| `probar_entrada.py`, `probar_casos.py`, `probar_shap.py` | Pruebas automáticas (ver Pasos 1, 3 y 4). `probar_shap.py` también genera `ejemplo_waterfall.png` para las diapositivas. |
+| `generar_requirements.py`, `requirements.txt` | Versiones exactas de las librerías. `generar_requirements.py` puede borrarse al terminar el despliegue (Paso 5). |
+| `DOCUMENTACION.md` | Este documento. |
+
+Orden para regenerar todo tras cambiar el modelo, desde la raíz del repo:
+`python app/exportar_modelo.py` → `python app/generar_casos_demo.py` → `python app/probar_entrada.py` → `python app/probar_casos.py` → `python app/probar_shap.py`.
