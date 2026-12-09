@@ -18,7 +18,7 @@ Responsable: simulador (Streamlit). Todo vive en la carpeta `app/`. **No se modi
 ## Paso 1 · Formulario y fila de entrada
 
 ### Qué se hizo
-- `app/entrada.py`: función `construir_fila(valores)` que convierte lo que escribe el analista en **una fila de 26 columnas** igual a la matriz de entrenamiento, y `advertencias(valores)` con avisos para el analista.
+- `app/entrada.py`: función `construir_fila(valores)` que convierte lo que escribe el analista en **una fila de 24 columnas** igual a la matriz de entrenamiento, y `advertencias(valores)` con avisos para el analista.
 - `app/app.py`: formulario con las 12 variables originales. Cada dato opcional tiene la casilla «No disponible».
 - `app/probar_entrada.py`: prueba automática de que lo anterior es correcto.
 - `app/requirements.txt`: dependencias del simulador.
@@ -27,20 +27,20 @@ Responsable: simulador (Streamlit). Todo vive en la carpeta `app/`. **No se modi
 1. **El modelo no se entrenó con el CSV crudo.** Se entrenó con `outputs/hmeq_limpio.parquet`, que tiene imputaciones (VALUE con la media, MORTDUE/YOJ/CLAGE/CLNO con 0, DEROG/DELINQ con 0, NINQ con 1), banderas `*_FALTANTE` y columnas derivadas (`YOJ_MONTHS`, `CLAGE_MAYOR_900_MESES`, `CLAGE_CLNO_REVISAR`). Si el simulador entregara solo los datos tecleados, las columnas no coincidirían con las del entrenamiento y la predicción fallaría o saldría mal. `construir_fila` repite esa transformación para un solicitante.
 2. **Los valores de reemplazo son los del entrenamiento** (media de VALUE = 102 783,77; medianas 0 y 1), no se recalculan con el solicitante. Están en un único diccionario `REEMPLAZOS`; si el equipo cambia la política de imputación, se actualiza solo ahí.
 3. **Las banderas se calculan antes de imputar**, y las columnas derivadas con el dato original, igual que en el notebook 01.
-4. **La casilla «No disponible» es necesaria**, no un detalle: en los datos, cuando falta `DEBTINC` ~62 % son morosos (frente a ~9 % cuando existe) y cuando falta `VALUE` ~94 %. Si el formulario obligara a rellenar todo, el simulador nunca mostraría ese efecto.
+4. **La casilla «No disponible» es necesaria**, no un detalle: en los datos, cuando falta `VALUE` ~94 % son morosos (y, antes de excluirla, cuando faltaba `DEBTINC` ~62 %). Si el formulario obligara a rellenar todo, el simulador nunca mostraría ese efecto.
 5. **Avisos al analista** (no bloquean): (a) si faltan 4 o más de las 8 variables clave, porque el entrenamiento descartó esas filas y el modelo no vio casos así; (b) si un valor sale del rango visto en entrenamiento.
 6. **`entrada.py` va separado de `app.py`** para poder probarlo sin abrir Streamlit.
 
 ### Cómo instalarlo en el repositorio
 1. Copiar la carpeta `app/` a la raíz del repositorio (junto a `notebooks/`, `outputs/`, `input/`).
 2. En la terminal del Codespace: `pip install streamlit` (si no está instalado).
-3. Verificar la lógica: `python app/probar_entrada.py` debe imprimir `OK: construir_fila reproduce las 5677 filas de entrenamiento (26 columnas)`.
+3. Verificar la lógica: `python app/probar_entrada.py` debe imprimir `OK: construir_fila reproduce las 5677 filas de entrenamiento (24 columnas)`.
 4. Abrir el simulador: `streamlit run app/app.py`. Codespaces abre una notificación para el puerto 8501; pulsar «Open in Browser».
 
 ### Qué debe verse
-- Dos columnas de campos y, abajo, la tabla «Fila que recibirá el modelo» con 26 filas.
-- Al marcar «No disponible» en `DEBTINC`, el campo se bloquea, `DEBTINC` aparece como `NaN` y `DEBTINC_FALTANTE` pasa a `1`.
-- Al marcar «No disponible» en 4 o más de las 8 variables clave (VALUE, CLAGE, NINQ, CLNO, YOJ, DEROG, DELINQ, DEBTINC) aparece un aviso amarillo.
+- Dos columnas de campos y, abajo, la tabla «Fila que recibirá el modelo» con 24 filas.
+- Al marcar «No disponible» en `VALUE`, el campo se bloquea, `VALUE` aparece con la media de entrenamiento y `VALUE_FALTANTE` pasa a `1`.
+- Al marcar «No disponible» en 4 o más de las 7 variables clave (VALUE, CLAGE, NINQ, CLNO, YOJ, DEROG, DELINQ) aparece un aviso amarillo.
 
 ### Cosas a tener en cuenta
 - `CLNO_FALTANTE` fue siempre 0 en el entrenamiento (tras el filtro de filas, `CLNO` ya no tiene nulos). Si el analista marca `CLNO` como no disponible, el simulador pone la bandera en 1, algo que el modelo nunca vio. El efecto es mínimo, pero si el equipo elimina esa columna (recomendado, es constante) deja de importar.
@@ -64,7 +64,7 @@ Revisando los notebooks y el repo: **no hay ningún modelo guardado** (ni `.jobl
 ### Qué se hizo
 `exportar_modelo.py` repite los pasos del notebook (mismos datos `outputs/hmeq_limpio.parquet`, semilla 865, split 80/20 estratificado, mismos hiperparámetros de la sección 6 y 6.2) y guarda **un solo Pipeline**:
 
-`codificar (one-hot REASON/JOB)` → `imputar (mediana de train; solo DEBTINC tiene nulos)` → `modelo`
+`codificar (one-hot REASON/JOB)` → `modelo`
 
 También guarda `models/modelo_final_meta.json` con las columnas de entrada, las métricas (AUC, Gini, KS en train y test), el umbral y las versiones de las librerías.
 
@@ -80,7 +80,7 @@ También guarda `models/modelo_final_meta.json` con las columnas de entrada, las
 3. Debe imprimir `Comprobación OK: el Pipeline reproduce al notebook...`, `Guardado: models/modelo_final.joblib ...` y las métricas de test.
 
 ### Qué se probó
-Aquí solo estaba disponible Random Forest (no hay LightGBM, CatBoost ni SHAP). Con «Random Forest (regularizado)» la comprobación de equivalencia pasó, el AUC de test fue 0,938 (igual que en el análisis previo), y el `.joblib` se cargó en un proceso nuevo y predijo correctamente a partir de filas creadas con `construir_fila`. Las columnas de entrada guardadas coinciden con las 26 de `entrada.py`. Con LightGBM y CatBoost la lógica es la misma, pero **tienes que ejecutarlos tú** en el Codespace.
+Aquí solo estaba disponible Random Forest (no hay LightGBM, CatBoost ni SHAP). Con «Random Forest (regularizado)» la comprobación de equivalencia pasó, el AUC de test fue 0,938 (igual que en el análisis previo), y el `.joblib` se cargó en un proceso nuevo y predijo correctamente a partir de filas creadas con `construir_fila`. Las columnas de entrada guardadas coinciden con las de `entrada.py` (en su momento 26; hoy 24). Con LightGBM y CatBoost la lógica es la misma, pero **tienes que ejecutarlos tú** en el Codespace.
 
 ### Decisiones pendientes con el equipo
 | Qué | Nota |
@@ -99,7 +99,7 @@ Con un perfil casi vacío (solo el monto del préstamo), el modelo da ~68 % de r
 
 ### Qué se hizo
 - `app/prediccion.py` (sin Streamlit): `cargar()` lee el Pipeline y el JSON; `evaluar()` devuelve el puntaje de riesgo y el dictamen; `alinear()` deja la fila con las columnas exactas del modelo; `avisos_version()` compara versiones de scikit-learn.
-- `app/app.py` actualizado: carga el modelo una sola vez (`st.cache_resource`), muestra en la barra lateral el modelo y sus métricas de test, y debajo del formulario el **puntaje de riesgo**, el **umbral**, el **dictamen** (riesgo alto/bajo) y un mensaje de recomendación. La fila de 26 columnas pasó a un desplegable.
+- `app/app.py` actualizado: carga el modelo una sola vez (`st.cache_resource`), muestra en la barra lateral el modelo y sus métricas de test, y debajo del formulario el **puntaje de riesgo**, el **umbral**, el **dictamen** (riesgo alto/bajo) y un mensaje de recomendación. La fila de entrada pasó a un desplegable.
 - La verificación de este paso (que el modelo carga, que sus columnas coinciden con `entrada.py` y que predice con solicitudes reales) la hace ahora `app/probar_casos.py` (ver Paso 4). El script `probar_modelo.py`, usado al desarrollar este paso, se eliminó por quedar reemplazado.
 
 ### Por qué así
@@ -107,7 +107,7 @@ Con un perfil casi vacío (solo el monto del préstamo), el modelo da ~68 % de r
 2. **Se llama «puntaje de riesgo» y no «probabilidad de impago».** Los modelos se entrenaron con `class_weight='balanced'`, que eleva sus puntajes (en los datos ~20 % fueron morosos, pero un perfil casi vacío da ~68 %). El puntaje sirve para ordenar solicitantes por riesgo, no es una probabilidad calibrada. La pantalla lo explica para no inducir a error.
 3. **Errores con mensaje claro:** si falta `models/modelo_final.joblib`, la app dice qué comando ejecutar; si el modelo no carga (por ejemplo, otra versión de scikit-learn), lo muestra en vez de romperse.
 4. **El umbral viene del JSON** (`meta["umbral"]`, hoy 0,5). Cuando el equipo lo decida, se cambia en un solo sitio y la app lo refleja.
-5. **El resultado se actualiza en vivo** al cambiar cualquier campo; no hay botón, para que el analista vea el efecto de cada dato (por ejemplo, marcar `DEBTINC` como no disponible).
+5. **El resultado se actualiza en vivo** al cambiar cualquier campo; no hay botón, para que el analista vea el efecto de cada dato (por ejemplo, marcar `VALUE` como no disponible).
 
 ### Cómo instalarlo y probarlo (desde la raíz del repo)
 1. Tener `prediccion.py` y `app.py` en `app/`, y el modelo exportado en `models/` (Paso 2a).
@@ -117,7 +117,7 @@ Con un perfil casi vacío (solo el monto del préstamo), el modelo da ~68 % de r
 ### Qué debe verse al probar el simulador
 - Con los valores por defecto (un perfil típico) el puntaje debe ser bajo.
 - Subir `DELINQ` a 5 o más debe subir el puntaje de forma clara.
-- Marcar «No disponible» en `DEBTINC` o en `VALUE` debe subirlo mucho.
+- Marcar «No disponible» en `VALUE` debe subirlo mucho.
 
 ### Cómo interpretar los puntajes
 Para evaluar el modelo se usan las métricas del conjunto de **test** (barra lateral) y las solicitudes de prueba de `probar_casos.py`. Las solicitudes que el modelo vio al entrenar darían puntajes mejores de lo que sería con solicitudes nuevas, por eso los casos de demostración salen solo del conjunto de prueba.
@@ -135,7 +135,7 @@ Para evaluar el modelo se usan las métricas del conjunto de **test** (barra lat
 1. **`TreeExplainer` sobre el último paso del Pipeline** (`modelo[-1]`) y los datos ya transformados con `modelo[:-1]`. SHAP debe ver exactamente lo que ve el modelo de árboles (columnas codificadas e imputadas), no la fila cruda.
 2. **Comprobación interna:** la app reconstruye el puntaje como `1 / (1 + e^-(base + suma de barras))` y lo compara con el puntaje mostrado. Si no coinciden (más de 1e-4) muestra un aviso y no hay que fiarse de la explicación. `probar_shap.py` hace la misma comprobación con 3 solicitudes reales y se detiene si falla.
 3. **Escala log-odds:** es la escala interna del modelo, en la que las contribuciones SHAP suman exactamente. Convertir cada barra a probabilidad no es aditivo y daría números engañosos; por eso la pantalla explica cómo leerlo en lugar de forzar porcentajes.
-4. **Etiquetas legibles:** `DEBTINC_FALTANTE` se muestra como «DEBTINC no disponible». Es el factor que más pesa en muchos casos, y así el analista lo entiende sin conocer los nombres internos.
+4. **Etiquetas legibles:** `VALUE_FALTANTE` se muestra como «VALUE no disponible». Es un factor que pesa mucho en varios casos, y así el analista lo entiende sin conocer los nombres internos.
 5. **`shap` se importa solo al usarlo.** Si no está instalado, el resto del simulador funciona y se muestra un aviso con el comando de instalación.
 6. **Manejo de formas:** según el modelo y la versión de SHAP, el resultado puede venir con una capa por clase; el código toma siempre la clase «moroso» (BAD = 1).
 
@@ -145,7 +145,7 @@ Para evaluar el modelo se usan las métricas del conjunto de **test** (barra lat
 3. `streamlit run app/app.py` y comprobar que debajo del dictamen aparece el gráfico y las dos tablas, y que cambian al modificar los campos.
 
 ### Qué debe verse
-- Marcar «No disponible» en `DEBTINC`: la barra «DEBTINC no disponible» aparece en rojo, arriba del todo.
+- Marcar «No disponible» en `VALUE`: la barra «VALUE no disponible» aparece en rojo, arriba del todo.
 - Subir `DELINQ`: la barra de `DELINQ` crece en rojo.
 - Un perfil de bajo riesgo (valores por defecto): predominan barras azules.
 
@@ -159,7 +159,7 @@ En el entorno donde se escribió el código no estaban instaladas `shap` ni Ligh
 ### Qué se hizo
 - `app/casos.py`: recorre las **1.136 solicitudes del conjunto de prueba** por el mismo camino del analista (datos crudos del CSV → `construir_fila` → modelo) y por el del notebook (matriz limpia → modelo).
 - `app/probar_casos.py`: tres pruebas automáticas (ver abajo).
-- `app/generar_casos_demo.py`: crea `app/casos_demo.csv` con 6 solicitudes reales **del conjunto de prueba**: un aprobado correcto, un rechazado correcto, un rechazado sin `DEBTINC`, un falso positivo, un falso negativo y un caso límite cerca del umbral.
+- `app/generar_casos_demo.py`: crea `app/casos_demo.csv` con 6 solicitudes reales **del conjunto de prueba**: un aprobado correcto, un rechazado correcto, un rechazado con datos faltantes, un falso positivo, un falso negativo y un caso límite cerca del umbral.
 - `app/app.py`: nueva sección «Casos reales» en la barra lateral. Se elige un caso, se pulsa «Cargar en el formulario» y se rellenan todos los campos (incluidas las casillas «No disponible»). Si `casos_demo.csv` no existe, la sección simplemente no aparece.
 - `app/entrada.py`: ahora `LOAN` vacío da un error claro («LOAN (monto del préstamo) es obligatorio») en lugar de un error técnico.
 - `app/generar_requirements.py`: escribe `app/requirements.txt` con las versiones exactas instaladas (necesario para el despliegue).
@@ -169,7 +169,7 @@ En el entorno donde se escribió el código no estaban instaladas `shap` ni Ligh
 2. **Casos solo del conjunto de prueba.** Las solicitudes que el modelo usó para entrenar saldrían con puntajes mejores de lo real y darían una demostración engañosa.
 3. **Se incluyen los errores del modelo.** Un falso positivo y un falso negativo son honestos y útiles: muestran que SHAP permite entender *por qué* el modelo se equivocó, y los tutores suelen preguntar por ellos.
 4. **Casos extremos que no deben romper la app:** solo el monto, valores absurdos, todo en cero, una ocupación nunca vista (el codificador la ignora) y `LOAN` vacío.
-5. **Comprobaciones de sentido** con un perfil típico: más mora (`DELINQ`, `DEROG`), `DEBTINC` o `VALUE` no disponibles, o `DEBTINC` muy alto deben subir el puntaje. No son una garantía matemática (LightGBM no impone monotonía), pero si alguna falla hay que revisarlo antes de la sustentación.
+5. **Comprobaciones de sentido** con un perfil típico: más mora (`DELINQ`, `DEROG`), `VALUE` no disponible, `CLAGE` muy bajo o `NINQ` alto deben subir el puntaje. No son una garantía matemática (LightGBM no impone monotonía), pero si alguna falla hay que revisarlo antes de la sustentación.
 6. **Los valores iniciales de los campos viven en `st.session_state`** (en lugar de `value=`), porque así el botón «Cargar» puede cambiarlos sin que Streamlit muestre avisos.
 
 ### Cómo ejecutarlo (desde la raíz del repo)
@@ -182,7 +182,7 @@ En el entorno donde se escribió el código no estaban instaladas `shap` ni Ligh
 
 ### Qué debe verse
 - Caso 1 (aprobado): puntaje bajo y barras azules en el waterfall.
-- Caso 3 (rechazado sin `DEBTINC`): la casilla «No disponible» de `DEBTINC` marcada y la barra «DEBTINC no disponible» en rojo.
+- Caso 3 (rechazado con datos faltantes): casillas «No disponible» marcadas y las barras de «no disponible» en rojo.
 - Casos 4 y 5: el dictamen contradice la realidad indicada en el cuadro azul de la barra lateral.
 
 ### Qué se probó aquí
@@ -203,3 +203,45 @@ Con un modelo Random Forest como sustituto (LightGBM no estaba disponible), las 
 
 Orden para regenerar todo tras cambiar el modelo, desde la raíz del repo:
 `python app/exportar_modelo.py` → `python app/generar_casos_demo.py` → `python app/probar_entrada.py` → `python app/probar_casos.py` → `python app/probar_shap.py`.
+
+
+## Actualización 8-dic: se excluye DEBTINC y el test queda en 20 %
+
+**Decisión del equipo:** quitar por completo `DEBTINC` y su bandera `DEBTINC_FALTANTE`, y volver a `test_size = 0.20`.
+
+**Qué cambió en `app/`**
+- `entrada.py`: la fila del modelo pasa de 26 a **24 columnas**; el formulario ya no pide DEBTINC; el aviso de datos faltantes usa 7 variables clave.
+- `exportar_modelo.py`: constantes `SEMILLA`, `TEST_SIZE = 0.20` y `COLUMNAS_EXCLUIDAS`; el Pipeline ya no lleva imputador (sin DEBTINC no quedan nulos); el JSON guarda `test_size` y `columnas_excluidas`.
+- `casos.py`, `app.py`, `probar_casos.py`, `generar_casos_demo.py`, `probar_entrada.py`: sin DEBTINC.
+
+**Por qué:** el equipo prefirió un modelo que no dependa de una variable que a menudo falta. El costo medido en el análisis previo es una baja de AUC (en las pruebas con varias semillas, ~0.02–0.07 según el modelo), así que las métricas nuevas serán menores que 0.962.
+
+**Importante:** `SEMILLA` en `exportar_modelo.py` debe ser igual a la del notebook de Sam, y el notebook debe aplicar el mismo drop y `test_size`; si no, el simulador y el notebook darán métricas distintas. El `.joblib` anterior deja de ser compatible hasta re-exportar.
+
+**Orden para regenerar**
+1. `python app/exportar_modelo.py`
+2. `python app/generar_casos_demo.py`
+3. `python app/probar_entrada.py`
+4. `python app/probar_casos.py`
+5. `python app/probar_shap.py`
+6. `streamlit run app/app.py`
+
+
+## Decisión 8-dic (noche): modelo final y umbral
+
+**Modelo final: Light GBM (original).** Se eligió con `app/comparar_modelos_cv.py` (validación cruzada 5 folds x 3 repeticiones, solo sobre el 80 % de entrenamiento; el test no se usó para elegir).
+
+| Modelo | AUC CV | Desv. | Brecha train-val |
+|---|---|---|---|
+| Light GBM (original) | 0.955 | 0.008 | 0.045 |
+| CatBoost (original) | 0.943 | 0.008 | 0.051 |
+| Random Forest (original) | 0.935 | 0.009 | 0.061 |
+| Light GBM (regularizado) | 0.920 | 0.010 | 0.061 |
+| CatBoost (regularizado) | 0.907 | 0.009 | 0.046 |
+| Random Forest (regularizado) | 0.883 | 0.011 | 0.054 |
+
+Resultado en test (una sola vez): AUC 0.960, Gini 0.919, KS 0.842. La versión regularizada perdió 0.035 de AUC sin reducir la brecha, por eso no se usa.
+
+**Umbral: 0.5.** Con él, en test: recall 0.832, precisión 0.913, se rechaza el 18.1 % de las solicitudes (la tasa real de morosos es 19.9 %). El modelo se entrenó con `class_weight='balanced'`, así que 0.5 ya es un punto razonable; mover el umbral sería una decisión de negocio (cuántos morosos se acepta dejar pasar).
+
+**Limitaciones a declarar:** (1) el modelo aprende mucho de la ausencia de datos (`VALUE_FALTANTE`, etc.), cierto en este dataset pero quizá no en otros; (2) el puntaje no es una probabilidad calibrada; (3) con un perfil con solo el monto el puntaje es ~0.37, es decir, quedaría aprobado con aviso de datos faltantes.

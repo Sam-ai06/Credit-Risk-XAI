@@ -28,16 +28,17 @@ REEMPLAZOS = {
     "CLAGE": 0.0,
     "CLNO": 0,
 }
-# DEBTINC no se imputa en el parquet: conserva NaN (el pipeline del modelo la imputa con la
-# mediana de train). Por eso aquí se deja como NaN cuando el analista no la conoce.
+# DECISIÓN DEL EQUIPO (8-dic): DEBTINC y su bandera DEBTINC_FALTANTE se EXCLUYEN del modelo. Por eso ya no
+# están en el formulario ni en las columnas que se envían al modelo (ver COLUMNAS_EXCLUIDAS en exportar_modelo.py).
 
-NUMERICAS_OPCIONALES = ["MORTDUE", "VALUE", "YOJ", "DEROG", "DELINQ", "CLAGE", "NINQ", "CLNO", "DEBTINC"]
+NUMERICAS_OPCIONALES = ["MORTDUE", "VALUE", "YOJ", "DEROG", "DELINQ", "CLAGE", "NINQ", "CLNO"]
 CATEGORICAS = ["REASON", "JOB"]
 CONTEOS = ["DEROG", "DELINQ", "NINQ", "CLNO"]
 # Variables que en el CSV original tenían nulos (reciben bandera, igual que en el notebook 01).
-CON_BANDERA = ["MORTDUE", "VALUE", "REASON", "JOB", "YOJ", "DEROG", "DELINQ", "CLAGE", "NINQ", "CLNO", "DEBTINC"]
-# Las 8 variables del filtro de filas: el entrenamiento descartó filas con 4 o más nulos aquí.
-FILTRO_8 = ["VALUE", "CLAGE", "NINQ", "CLNO", "YOJ", "DEROG", "DELINQ", "DEBTINC"]
+CON_BANDERA = ["MORTDUE", "VALUE", "REASON", "JOB", "YOJ", "DEROG", "DELINQ", "CLAGE", "NINQ", "CLNO"]
+# Variables del filtro de filas. El entrenamiento descartó solicitudes con 4 o más nulos entre 8 variables
+# (estas 7 más DEBTINC, que ya no se pide en el formulario).
+FILTRO_7 = ["VALUE", "CLAGE", "NINQ", "CLNO", "YOJ", "DEROG", "DELINQ"]
 
 OPCIONES = {
     "REASON": ["DebtCon", "HomeImp"],
@@ -49,14 +50,15 @@ NO_ESPECIFICADO = "Not specified"
 RANGOS = {
     "LOAN": (1100, 89900), "MORTDUE": (2063, 399550), "VALUE": (8000, 855909),
     "YOJ": (0, 41), "DEROG": (0, 10), "DELINQ": (0, 15), "CLAGE": (0, 1168.2),
-    "NINQ": (0, 17), "CLNO": (0, 71), "DEBTINC": (0.5, 203.3),
+    "NINQ": (0, 17), "CLNO": (0, 71),
 }
 
 COLUMNAS_MODELO = (
-    ["LOAN", "MORTDUE", "VALUE", "REASON", "JOB", "YOJ", "DEROG", "DELINQ", "CLAGE", "NINQ", "CLNO", "DEBTINC"]
+    ["LOAN", "MORTDUE", "VALUE", "REASON", "JOB", "YOJ", "DEROG", "DELINQ", "CLAGE", "NINQ", "CLNO"]
     + [f"{v}_FALTANTE" for v in CON_BANDERA]
     + ["YOJ_MONTHS", "CLAGE_MAYOR_900_MESES", "CLAGE_CLNO_REVISAR"]
 )
+# Estas 24 columnas deben coincidir con las de entrada del modelo guardado.
 
 
 def _falta(x):
@@ -65,9 +67,9 @@ def _falta(x):
 
 def construir_fila(valores: dict) -> pd.DataFrame:
     """
-    `valores`: diccionario con las 12 variables originales. Un dato desconocido se pasa como
+    `valores`: diccionario con las 11 variables del formulario (LOAN + 8 numéricas + REASON y JOB). Un dato desconocido se pasa como
     None (o NaN; para REASON/JOB también vale "Not specified").
-    Devuelve un DataFrame de 1 fila con las mismas 26 columnas que el entrenamiento.
+    Devuelve un DataFrame de 1 fila con las mismas 24 columnas que el entrenamiento.
     """
     v = {k: (np.nan if _falta(valores.get(k)) else valores[k]) for k in
          ["LOAN"] + NUMERICAS_OPCIONALES}
@@ -83,7 +85,6 @@ def construir_fila(valores: dict) -> pd.DataFrame:
     for c in ["MORTDUE", "VALUE", "YOJ", "DEROG", "DELINQ", "CLAGE", "NINQ", "CLNO"]:
         x = REEMPLAZOS[c] if np.isnan(v[c]) else v[c]
         fila[c] = int(x) if c in CONTEOS else float(x)
-    fila["DEBTINC"] = v["DEBTINC"]                       # conserva NaN
     fila["REASON"], fila["JOB"] = v["REASON"], v["JOB"]
     # 3) columnas derivadas (a partir del dato ORIGINAL, no del imputado)
     clage_orig, clno_orig = v["CLAGE"], v["CLNO"]
@@ -104,11 +105,11 @@ def construir_fila(valores: dict) -> pd.DataFrame:
 def advertencias(valores: dict) -> list:
     """Avisos que el simulador muestra al analista (no bloquean la predicción)."""
     avisos = []
-    nulos = sum(_falta(valores.get(c)) for c in FILTRO_8)
+    nulos = sum(_falta(valores.get(c)) for c in FILTRO_7)
     if nulos >= 4:
         avisos.append(
-            f"Faltan {nulos} de 8 datos clave. El modelo se entrenó descartando solicitudes con 4 o más "
-            "faltantes en estas variables, así que este resultado es poco fiable."
+            f"Faltan {nulos} de 7 datos clave. El modelo se entrenó descartando solicitudes con 4 o más "
+            "faltantes en variables como estas, así que este resultado es poco fiable."
         )
     for c, (lo, hi) in RANGOS.items():
         x = valores.get(c)

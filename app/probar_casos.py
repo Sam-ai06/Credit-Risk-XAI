@@ -28,9 +28,9 @@ def puntaje(v):
 casos_ext = {
     'Solo el monto (todo lo demás sin dato)': {'LOAN': 15000},
     'Valores extremos': {'LOAN': 1e6, 'MORTDUE': 5e6, 'VALUE': 1, 'YOJ': 80, 'DEROG': 50, 'DELINQ': 50,
-                         'CLAGE': 5000, 'NINQ': 100, 'CLNO': 500, 'DEBTINC': 500, 'REASON': 'DebtCon', 'JOB': 'Mgr'},
+                         'CLAGE': 5000, 'NINQ': 100, 'CLNO': 500, 'REASON': 'DebtCon', 'JOB': 'Mgr'},
     'Todo en cero': {'LOAN': 0, 'MORTDUE': 0, 'VALUE': 0, 'YOJ': 0, 'DEROG': 0, 'DELINQ': 0, 'CLAGE': 0,
-                     'NINQ': 0, 'CLNO': 0, 'DEBTINC': 0, 'REASON': 'HomeImp', 'JOB': 'Other'},
+                     'NINQ': 0, 'CLNO': 0, 'REASON': 'HomeImp', 'JOB': 'Other'},
     'Ocupación nunca vista': {'LOAN': 15000, 'JOB': 'Astronauta', 'REASON': 'DebtCon'},
 }
 for nombre, v in casos_ext.items():
@@ -42,12 +42,12 @@ except ValueError as e:
 
 print('\n=== 3. Comprobaciones de sentido (perfil típico) ===')
 base = {'LOAN': 16300, 'MORTDUE': 65019, 'VALUE': 89235, 'REASON': 'DebtCon', 'JOB': 'Other', 'YOJ': 7,
-        'DEROG': 0, 'DELINQ': 0, 'CLAGE': 173, 'NINQ': 1, 'CLNO': 20, 'DEBTINC': 35}
+        'DEROG': 0, 'DELINQ': 0, 'CLAGE': 173, 'NINQ': 1, 'CLNO': 20}
 p0 = puntaje(base)
 print(f"  Perfil típico: {p0:.3f}")
 for nombre, cambio in [('DELINQ = 5', {'DELINQ': 5}), ('DEROG = 3', {'DEROG': 3}),
-                       ('DEBTINC no disponible', {'DEBTINC': None}), ('VALUE no disponible', {'VALUE': None}),
-                       ('DEBTINC = 60', {'DEBTINC': 60})]:
+                       ('VALUE no disponible', {'VALUE': None}), ('CLAGE = 10 (historial corto)', {'CLAGE': 10}),
+                       ('NINQ = 10 (muchas consultas)', {'NINQ': 10})]:
     p1 = puntaje({**base, **cambio})
-    print(f"  {nombre:24s} -> {p1:.3f}  {'OK, sube' if p1 > p0 else 'REVISAR: no sube'}")
+    print(f"  {nombre:30s} -> {p1:.3f}  {'OK, sube' if p1 > p0 else 'REVISAR: no sube'}")
 print('\nOK: pruebas del Paso 4 terminadas.')
