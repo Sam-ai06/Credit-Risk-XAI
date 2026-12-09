@@ -16,11 +16,12 @@ def elegir(mascara, cuantil, usados):
     return None if c.empty else c.iloc[int(round(cuantil * (len(c) - 1)))]
 
 
-tiene = t.DEBTINC.notna()
+historial = (t.DELINQ.fillna(0) + t.DEROG.fillna(0)) > 0          # tiene mora o reportes negativos
+faltantes = t[['MORTDUE', 'VALUE', 'YOJ', 'DEROG', 'DELINQ', 'CLAGE', 'NINQ', 'CLNO']].isna().sum(axis=1)
 reglas = [
-    ('Aprobado (acierto)',                  (t.BAD == 0) & tiene & (t.puntaje < umbral), 0.2),
-    ('Rechazado (acierto)',                 (t.BAD == 1) & tiene & (t.puntaje >= umbral), 0.8),
-    ('Rechazado sin DEBTINC (acierto)',     (t.BAD == 1) & ~tiene & (t.puntaje >= umbral), 0.5),
+    ('Aprobado (acierto)',                  (t.BAD == 0) & (t.puntaje < umbral) & ~historial, 0.2),
+    ('Rechazado por historial (acierto)',   (t.BAD == 1) & (t.puntaje >= umbral) & historial, 0.8),
+    ('Rechazado con datos faltantes (acierto)', (t.BAD == 1) & (t.puntaje >= umbral) & (faltantes >= 2), 0.5),
     ('Falso positivo (el modelo se equivoca)', (t.BAD == 0) & (t.puntaje >= umbral), 0.5),
     ('Falso negativo (el modelo se equivoca)', (t.BAD == 1) & (t.puntaje < umbral), 0.5),
 ]
@@ -41,5 +42,5 @@ for n, (titulo, r) in enumerate(filas, 1):
 import pandas as pd
 df = pd.DataFrame(salida)[['etiqueta', 'ID_FILA', 'BAD', 'puntaje'] + C.VARIABLES]
 df.to_csv('app/casos_demo.csv', index=False)
-print(df[['etiqueta', 'BAD', 'puntaje', 'DEBTINC', 'DELINQ', 'DEROG']].round(3).to_string(index=False))
+print(df[['etiqueta', 'BAD', 'puntaje', 'VALUE', 'DELINQ', 'DEROG']].round(3).to_string(index=False))
 print('\nGuardado: app/casos_demo.csv')

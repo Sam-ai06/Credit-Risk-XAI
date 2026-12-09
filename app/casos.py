@@ -27,9 +27,9 @@ def evaluar_test(modelo):
     Devuelve un DataFrame con las solicitudes de prueba: ID_FILA, BAD real, las 12 variables crudas y dos
     puntajes: `puntaje` (camino del simulador) y `puntaje_matriz` (camino del notebook, con la matriz limpia).
     """
-    y, Xm = X.cargar_parquet()
-    _, X_te, _, y_te = train_test_split(Xm, y, test_size=0.20, stratify=y, random_state=X.SEMILLA, shuffle=True)
-    p_matriz = modelo.predict_proba(X_te)[:, 1]
+    y, Xm = X.cargar_datos()
+    _, X_te, _, y_te = train_test_split(Xm, y, test_size=X.TEST_SIZE, stratify=y, random_state=X.SEMILLA, shuffle=True)
+    p_matriz = modelo.predict_proba(P.alinear(modelo, X_te))[:, 1]
     crudo = pd.read_csv(RUTA_CSV)                      # el índice del CSV es el ID_FILA original
     filas = [E.construir_fila(fila_cruda(crudo.loc[i])) for i in X_te.index]
     p_app = modelo.predict_proba(P.alinear(modelo, pd.concat(filas, ignore_index=True)))[:, 1]

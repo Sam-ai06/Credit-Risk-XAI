@@ -36,7 +36,7 @@ def casos_demo():
 
 # Tipo de cada campo numérico del formulario: el valor cargado debe coincidir con el del widget.
 TIPOS = {"LOAN": int, "MORTDUE": float, "VALUE": float, "YOJ": float, "DEROG": int,
-         "DELINQ": int, "CLAGE": float, "NINQ": int, "CLNO": int, "DEBTINC": float}
+         "DELINQ": int, "CLAGE": float, "NINQ": int, "CLNO": int}
 
 
 def cargar_caso():
@@ -130,12 +130,11 @@ with der:
     clage = campo_numerico("Antigüedad de la línea de crédito más antigua, en meses (CLAGE)", "CLAGE", 173.0, 1.0, None)
     ninq = campo_numerico("Consultas de crédito recientes (NINQ)", "NINQ", 1, 1, None)
     clno = campo_numerico("Número de líneas de crédito (CLNO)", "CLNO", 20, 1, None)
-    debtinc = campo_numerico("Ratio deuda/ingreso, % (DEBTINC)", "DEBTINC", 35.0, 0.5,
-                             "Si falta, en el entrenamiento ~62 % eran morosos (frente a ~9 % cuando existe).")
+    st.caption("El ratio deuda/ingreso (DEBTINC) no se usa en este modelo: el equipo decidió excluirlo.")
 
 valores = {
     "LOAN": loan, "MORTDUE": mortdue, "VALUE": value, "REASON": reason, "JOB": job, "YOJ": yoj,
-    "DEROG": derog, "DELINQ": delinq, "CLAGE": clage, "NINQ": ninq, "CLNO": clno, "DEBTINC": debtinc,
+    "DEROG": derog, "DELINQ": delinq, "CLAGE": clage, "NINQ": ninq, "CLNO": clno,
 }
 
 for aviso in advertencias(valores):
@@ -167,7 +166,7 @@ st.caption(
 )
 
 with st.expander("Ver la fila enviada al modelo"):
-    st.dataframe(fila.T.rename(columns={0: "valor"}))
+    st.dataframe(fila.T.rename(columns={0: "valor"}).astype(str))   # mezcla números y texto: se muestra como texto
 
 st.divider()
 st.subheader("¿Por qué este puntaje? (explicación SHAP)")

@@ -13,7 +13,10 @@ preprocesado está en pasos sueltos (codificador, imputador, modelo), y el simul
 junto. Este script NO modifica los notebooks: repite exactamente sus pasos (mismos datos, misma
 semilla 865, mismo split 80/20, mismos hiperparámetros) y guarda UN solo Pipeline:
 
-    codificar (one-hot REASON/JOB) -> imputar DEBTINC (mediana de train) -> modelo
+    codificar (one-hot REASON/JOB) -> modelo
+
+DECISIÓN DEL EQUIPO (8-dic): se EXCLUYEN `DEBTINC` y su bandera `DEBTINC_FALTANTE` (ver COLUMNAS_EXCLUIDAS).
+Era la única columna con nulos, por eso el Pipeline ya no necesita imputador. La partición es 80/20.
 
 Antes de guardar comprueba que sus probabilidades en test son IGUALES a las del procedimiento
 paso a paso del notebook. Si no coinciden, se detiene y no guarda nada.
@@ -29,18 +32,19 @@ import pandas as pd
 import sklearn
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.impute import SimpleImputer
 from sklearn.metrics import roc_auc_score, roc_curve
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
-SEMILLA = 865                       # la misma de los notebooks
+SEMILLA = 865                       # DEBE ser igual a `semilla` del notebook de modelos (confirmar antes de exportar)
+TEST_SIZE = 0.20                    # DEBE ser igual al `test_size` del notebook (decisión del equipo: 20 %)
+COLUMNAS_EXCLUIDAS = ["DEBTINC", "DEBTINC_FALTANTE"]   # decisión del equipo: el modelo no usa DEBTINC
 RUTA_DATOS = "outputs/hmeq_limpio.parquet"
 RUTA_MODELO = "models/modelo_final.joblib"
 RUTA_META = "models/modelo_final_meta.json"
 CATEGORICAS = ["REASON", "JOB"]
-NOMBRE_POR_DEFECTO = "Light GBM (regularizado)"
+NOMBRE_POR_DEFECTO = "Light GBM (original)"   # elegido por CV el 8-dic (AUC CV 0.955 vs 0.920 del regularizado)
 
 
 def construir_modelos():
@@ -72,38 +76,39 @@ def cargar_parquet():
     return base["BAD"].astype("int8"), base.drop(columns=["BAD"]).copy()
 
 
+def cargar_datos(cargar=None):
+    """Datos del modelo: la matriz limpia SIN las columnas excluidas. Lo usan también casos.py y las pruebas."""
+    y, X = (cargar or cargar_parquet)()
+    return y, X.drop(columns=COLUMNAS_EXCLUIDAS)
+
+
 def metricas(y, prob):
     fpr, tpr, _ = roc_curve(y, prob)
     auc = roc_auc_score(y, prob)
     return {"auc": float(auc), "gini": float(2 * auc - 1), "ks": float((tpr - fpr).max())}
 
 
-def exportar(nombre, modelos, cargar=cargar_parquet):
+def exportar(nombre, modelos, cargar=None):
     if nombre not in modelos:
         raise SystemExit(f"Modelo desconocido: {nombre!r}. Opciones: {list(modelos)}")
-    y, X = cargar()
-    X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.20, stratify=y, random_state=SEMILLA, shuffle=True)
+    y, X = cargar_datos(cargar)
+    X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=TEST_SIZE, stratify=y, random_state=SEMILLA, shuffle=True)
 
     # --- Procedimiento del notebook, paso a paso (referencia para comprobar equivalencia) ---------
     pre = ColumnTransformer([("ohe", OneHotEncoder(sparse_output=False, handle_unknown="ignore", drop="first"),
                               CATEGORICAS)], remainder="passthrough",
                             verbose_feature_names_out=False).set_output(transform="pandas")
     A, B = pre.fit_transform(X_tr), pre.transform(X_te)
-    imp = SimpleImputer(strategy="median")
-    A[["DEBTINC"]] = imp.fit_transform(A[["DEBTINC"]])
-    B[["DEBTINC"]] = imp.transform(B[["DEBTINC"]])
     referencia = modelos[nombre]().fit(A, y_tr)
     prob_ref = referencia.predict_proba(B)[:, 1]
 
     # --- Pipeline único que se guardará ---------------------------------------------------------
-    # SimpleImputer sobre toda la tabla: solo DEBTINC tiene nulos, el resto queda igual y el
-    # orden de columnas es el mismo que en el notebook.
+    # Sin imputador: tras excluir DEBTINC no queda ninguna columna con nulos.
     pipeline = Pipeline([
         ("codificar", ColumnTransformer([("ohe", OneHotEncoder(sparse_output=False, handle_unknown="ignore",
                                                                drop="first"), CATEGORICAS)],
                                         remainder="passthrough", verbose_feature_names_out=False
                                         ).set_output(transform="pandas")),
-        ("imputar", SimpleImputer(strategy="median").set_output(transform="pandas")),
         ("modelo", modelos[nombre]()),
     ])
     pipeline.fit(X_tr, y_tr)
@@ -116,11 +121,12 @@ def exportar(nombre, modelos, cargar=cargar_parquet):
     m_te, m_tr = metricas(y_te, prob_pipe), metricas(y_tr, pipeline.predict_proba(X_tr)[:, 1])
     meta = {
         "modelo": nombre, "semilla": SEMILLA, "datos": RUTA_DATOS,
-        "filas_train": int(len(X_tr)), "filas_test": int(len(X_te)),
+        "filas_train": int(len(X_tr)), "filas_test": int(len(X_te)), "test_size": TEST_SIZE,
+        "columnas_excluidas": COLUMNAS_EXCLUIDAS,
         "columnas_entrada": list(pipeline.feature_names_in_),
         "columnas_modelo": list(pipeline[:-1].get_feature_names_out()),
         "metricas_test": m_te, "metricas_train": m_tr,
-        "umbral": 0.5,   # PENDIENTE: el equipo debe decidirlo (ver DOCUMENTACION.md)
+        "umbral": 0.5,   # decisión 8-dic: se mantiene 0.5 (recall 0.83, precisión 0.91, rechaza 18 % en test)
         "versiones": {"python": sys.version.split()[0], "scikit-learn": sklearn.__version__,
                       "pandas": pd.__version__, "numpy": np.__version__},
     }
