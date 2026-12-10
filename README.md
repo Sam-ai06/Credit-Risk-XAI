@@ -23,3 +23,20 @@ La segmentación compara k de 2 a 10 mediante una tabla de silueta e incluye una
 - [Guía en PDF](explicacion_clean_eda.pdf): el mismo contenido con paleta Bosque y tipografía Georgia.
 
 El notebook describe la muestra completa. Para evaluar un clasificador, separar entrenamiento y prueba antes de ajustar imputaciones, escalado o segmentación.
+
+## Simulador de riesgo (Streamlit)
+
+Aplicación que recibe los datos de una solicitud de crédito, calcula un **puntaje de riesgo** con el modelo final y explica el resultado con SHAP.
+
+- **Modelo final:** Light GBM (original), elegido por validación cruzada (AUC CV 0,955). En test: AUC 0,960, Gini 0,919, KS 0,842. Umbral 0,5.
+- **Decisiones del equipo:** el modelo excluye `DEBTINC` y su bandera `DEBTINC_FALTANTE`; el test es el 20 % de los datos (semilla 865).
+- **Limitaciones:** el modelo aprende mucho de la ausencia de datos (por ejemplo `VALUE_FALTANTE`); el puntaje no es una probabilidad calibrada porque se entrenó con `class_weight='balanced'`.
+
+Ejecutar desde la raíz del repo:
+
+```bash
+pip install -r app/requirements.txt
+streamlit run app/app.py
+```
+
+Para regenerar el modelo y las pruebas: `python app/exportar_modelo.py`, luego `python app/generar_casos_demo.py` y los scripts `app/probar_*.py`. Para comparar modelos por CV: `python app/comparar_modelos_cv.py`. Detalles de cada paso en `app/DOCUMENTACION.md`.
