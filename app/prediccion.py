@@ -21,6 +21,25 @@ def cargar(ruta_modelo=RUTA_MODELO, ruta_meta=RUTA_META):
     return modelo, meta
 
 
+# Modelos que la app puede mostrar: el final (siempre) y, si existe, el regularizado para compararlos.
+RUTAS_MODELOS = [
+    (RUTA_MODELO, RUTA_META),
+    ("models/modelo_regularizado.joblib", "models/modelo_regularizado_meta.json"),
+]
+
+
+def cargar_todos():
+    """{nombre: (pipeline, metadatos)} con los modelos exportados que existan (el final va primero)."""
+    modelos = {}
+    for ruta_modelo, ruta_meta in RUTAS_MODELOS:
+        try:
+            modelo, meta = cargar(ruta_modelo, ruta_meta)
+        except FileNotFoundError:
+            continue
+        modelos[meta["modelo"]] = (modelo, meta)
+    return modelos
+
+
 def avisos_version(meta):
     """Avisa si scikit-learn difiere de la versión con la que se guardó el modelo."""
     guardada = meta.get("versiones", {}).get("scikit-learn")

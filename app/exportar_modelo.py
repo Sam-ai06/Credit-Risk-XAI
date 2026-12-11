@@ -2,7 +2,8 @@
 PASO 2a · Exportar el modelo final para el simulador.
 
 Ejecutar desde la RAÍZ del repo (con la carpeta `models/` ya creada):
-    python app/exportar_modelo.py                         # usa "Light GBM (regularizado)"
+    python app/exportar_modelo.py                         # solo el modelo final ("Light GBM (original)")
+    python app/exportar_modelo.py --ambos                 # final + el regularizado, para compararlos en la app
     python app/exportar_modelo.py "CatBoost (regularizado)"
 
 Por qué existe este script
@@ -45,6 +46,9 @@ RUTA_MODELO = "models/modelo_final.joblib"
 RUTA_META = "models/modelo_final_meta.json"
 CATEGORICAS = ["REASON", "JOB"]
 NOMBRE_POR_DEFECTO = "Light GBM (original)"   # elegido por CV el 8-dic (AUC CV 0.955 vs 0.920 del regularizado)
+NOMBRE_COMPARADO = "Light GBM (regularizado)" # segundo modelo que la app muestra al lado (pedido del grupo)
+RUTA_MODELO_COMPARADO = "models/modelo_regularizado.joblib"
+RUTA_META_COMPARADO = "models/modelo_regularizado_meta.json"
 
 
 def construir_modelos():
@@ -88,7 +92,7 @@ def metricas(y, prob):
     return {"auc": float(auc), "gini": float(2 * auc - 1), "ks": float((tpr - fpr).max())}
 
 
-def exportar(nombre, modelos, cargar=None):
+def exportar(nombre, modelos, cargar=None, ruta_modelo=RUTA_MODELO, ruta_meta=RUTA_META):
     if nombre not in modelos:
         raise SystemExit(f"Modelo desconocido: {nombre!r}. Opciones: {list(modelos)}")
     y, X = cargar_datos(cargar)
@@ -135,13 +139,17 @@ def exportar(nombre, modelos, cargar=None):
             meta["versiones"][lib] = __import__(lib).__version__
         except ImportError:
             pass
-    joblib.dump(pipeline, RUTA_MODELO)
-    with open(RUTA_META, "w", encoding="utf-8") as f:
+    joblib.dump(pipeline, ruta_modelo)
+    with open(ruta_meta, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
-    print(f"Guardado: {RUTA_MODELO} y {RUTA_META}")
+    print(f"[{nombre}] Guardado: {ruta_modelo} y {ruta_meta}")
     print(f"AUC test {m_te['auc']:.3f} | Gini {m_te['gini']:.3f} | KS {m_te['ks']:.3f} (AUC train {m_tr['auc']:.3f})")
     return pipeline, meta
 
 
 if __name__ == "__main__":
-    exportar(sys.argv[1] if len(sys.argv) > 1 else NOMBRE_POR_DEFECTO, construir_modelos())
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    todos = construir_modelos()
+    exportar(args[0] if args else NOMBRE_POR_DEFECTO, todos)
+    if "--ambos" in sys.argv:
+        exportar(NOMBRE_COMPARADO, todos, ruta_modelo=RUTA_MODELO_COMPARADO, ruta_meta=RUTA_META_COMPARADO)

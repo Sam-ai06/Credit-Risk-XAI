@@ -245,3 +245,26 @@ Resultado en test (una sola vez): AUC 0.960, Gini 0.919, KS 0.842. La versión r
 **Umbral: 0.5.** Con él, en test: recall 0.832, precisión 0.913, se rechaza el 18.1 % de las solicitudes (la tasa real de morosos es 19.9 %). El modelo se entrenó con `class_weight='balanced'`, así que 0.5 ya es un punto razonable; mover el umbral sería una decisión de negocio (cuántos morosos se acepta dejar pasar).
 
 **Limitaciones a declarar:** (1) el modelo aprende mucho de la ausencia de datos (`VALUE_FALTANTE`, etc.), cierto en este dataset pero quizá no en otros; (2) el puntaje no es una probabilidad calibrada; (3) con un perfil con solo el monto el puntaje es ~0.37, es decir, quedaría aprobado con aviso de datos faltantes.
+
+
+## 10-dic: la app compara el modelo original con el regularizado
+
+**Por qué:** parte del grupo duda de que Light GBM (original) generalice y piensa que memoriza. En lugar de discutirlo, la app permite verlo.
+
+**Qué hay en la app (3 pestañas)**
+1. **Simulador:** en la barra lateral se elige «Light GBM (original)», «Light GBM (regularizado)» o «Comparar ambos» (puntajes y dictámenes lado a lado, aviso si discrepan, SHAP de cada uno).
+2. **Prueba con datos reales:** muestra de solicitudes del dataset (de prueba, que el modelo no vio, o de entrenamiento) con el puntaje, dictamen y acierto de cada modelo, y métricas en la muestra y en todo el conjunto. Incluye «solicitudes muy similares»: copias de una solicitud real con los datos variados (0–30 %) y la distribución de puntajes de cada modelo.
+3. **¿Memoriza o aprende?:** AUC en entrenamiento / prueba / validación cruzada, prueba de **etiquetas mezcladas** y efecto de **variar los datos**, con una lectura generada a partir de los números.
+
+**Archivos nuevos**
+- `app/validacion.py`: funciones (puntuar, perturbar, métricas). `app/validar_modelos.py`: genera `app/datos_validacion.csv` y `models/validacion.json`.
+- `exportar_modelo.py --ambos` guarda también `models/modelo_regularizado.joblib` y su JSON.
+
+**Orden para regenerar**
+1. `python app/exportar_modelo.py --ambos`
+2. `python app/generar_casos_demo.py`
+3. `python app/comparar_modelos_cv.py` (si no existe `models/comparacion_cv.csv`)
+4. `python app/validar_modelos.py`
+5. `streamlit run app/app.py`
+
+**Cómo interpretar:** un AUC de entrenamiento mayor que el de prueba es normal. Memorizar sería que la prueba y la validación cruzada caigan mucho, o que el modelo cambie de decisión con variaciones pequeñas. Esas pruebas no garantizan el rendimiento con datos de otra época u otra entidad.
