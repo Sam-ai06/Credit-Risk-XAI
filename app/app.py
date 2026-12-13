@@ -15,6 +15,44 @@ from prediccion import avisos_version, cargar_todos, evaluar
 
 st.set_page_config(page_title="Simulador de riesgo crediticio", layout="wide")
 
+st.markdown(
+    """
+    <style>
+    .hero {
+        padding: 1.4rem 1.6rem;
+        margin: 0 0 1.4rem;
+        border: 1px solid rgba(59, 130, 246, 0.28);
+        border-left: 5px solid #2563eb;
+        border-radius: 14px;
+        background: linear-gradient(115deg, rgba(37, 99, 235, 0.12), rgba(14, 165, 233, 0.04));
+    }
+    .hero h1 { margin: 0 0 0.35rem; font-size: 2rem; }
+    .hero p { margin: 0; opacity: 0.82; }
+    .risk-badge {
+        padding: 1rem 1.1rem;
+        margin: 0.35rem 0 0.7rem;
+        border-radius: 12px;
+        text-align: center;
+        font-size: 1.35rem;
+        font-weight: 750;
+        line-height: 1.35;
+    }
+    .risk-badge span { display: block; font-size: 0.78rem; font-weight: 500; }
+    .risk-high { color: #991b1b; background: #fee2e2; border: 1px solid #fecaca; }
+    .risk-low { color: #166534; background: #dcfce7; border: 1px solid #bbf7d0; }
+    @media (prefers-color-scheme: dark) {
+        .risk-high { color: #fecaca; background: #451a1a; border-color: #7f1d1d; }
+        .risk-low { color: #bbf7d0; background: #153322; border-color: #166534; }
+    }
+    </style>
+    <div class="hero">
+        <h1>Simulador de riesgo crediticio</h1>
+        <p>Evalúa una solicitud, compara modelos y consulta qué factores influyen en el puntaje.</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
 
 @st.cache_resource
 def modelos_cargados():
@@ -74,31 +112,32 @@ COMPARAR = "Comparar ambos"
 opciones = NOMBRES + ([COMPARAR] if len(NOMBRES) > 1 else [])
 
 with st.sidebar:
-    st.header("Modelo")
+    st.markdown("#### Modelo")
     eleccion = st.radio("Modelo a usar", opciones, key="modelo_sel",
                         help="El primero es el modelo final elegido por validación cruzada.")
     activos = NOMBRES if eleccion == COMPARAR else [eleccion]
-    metr = pd.DataFrame({n: {"AUC (prueba)": MODELOS[n][1]["metricas_test"]["auc"],
-                             "Gini (prueba)": MODELOS[n][1]["metricas_test"]["gini"],
-                             "KS (prueba)": MODELOS[n][1]["metricas_test"]["ks"]} for n in activos})
-    st.dataframe(metr.round(3))
-    meta0 = MODELOS[NOMBRES[0]][1]
-    st.caption(f"Entrenados con {meta0['filas_train']} solicitudes; evaluados con {meta0['filas_test']} "
-               "que no vieron al entrenar.")
+    with st.container(border=True):
+        st.markdown("##### Métricas de prueba")
+        metr = pd.DataFrame({n: {"AUC (prueba)": MODELOS[n][1]["metricas_test"]["auc"],
+                                 "Gini (prueba)": MODELOS[n][1]["metricas_test"]["gini"],
+                                 "KS (prueba)": MODELOS[n][1]["metricas_test"]["ks"]} for n in activos})
+        st.dataframe(metr.round(3))
+        meta0 = MODELOS[NOMBRES[0]][1]
+        st.caption(f"Entrenados con {meta0['filas_train']} solicitudes; evaluados con {meta0['filas_test']} "
+                   "que no vieron al entrenar.")
     for n in activos:
         for a in avisos_version(MODELOS[n][1]):
             st.warning(a)
     casos = casos_demo()
     if casos is not None:
         st.divider()
-        st.header("Casos reales")
-        st.caption("Solicitudes del conjunto de prueba (el modelo no las vio al entrenar).")
-        st.selectbox("Solicitante", ["(ninguno)"] + list(casos["etiqueta"]), key="caso_sel")
-        st.button("Cargar en el formulario", on_click=cargar_caso)
-        if "caso_info" in st.session_state:
-            st.info(st.session_state["caso_info"])
-
-st.title("Simulador de riesgo crediticio")
+        with st.container(border=True):
+            st.markdown("##### Casos reales")
+            st.caption("Solicitudes de prueba no vistas durante el entrenamiento.")
+            st.selectbox("Solicitante", ["(ninguno)"] + list(casos["etiqueta"]), key="caso_sel")
+            st.button("Cargar en el formulario", on_click=cargar_caso)
+            if "caso_info" in st.session_state:
+                st.info(st.session_state["caso_info"])
 
 
 def campo_numerico(etiqueta, clave, valor, paso, ayuda, opcional=True):
@@ -120,7 +159,12 @@ def mostrar_resultado(nombre, res):
     c1, c2, c3 = st.columns(3)
     c1.metric("Puntaje de riesgo", f"{res['puntaje']:.1%}")
     c2.metric("Umbral de decisión", f"{res['umbral']:.0%}")
-    c3.metric("Dictamen", "Riesgo ALTO" if res["riesgo_alto"] else "Riesgo BAJO")
+    riesgo = "ALTO" if res["riesgo_alto"] else "BAJO"
+    estilo = "risk-high" if res["riesgo_alto"] else "risk-low"
+    c3.markdown(
+        f'<div class="risk-badge {estilo}">Riesgo {riesgo}<span>Dictamen del modelo</span></div>',
+        unsafe_allow_html=True,
+    )
     st.progress(min(max(res["puntaje"], 0.0), 1.0))
     if res["riesgo_alto"]:
         st.error("Se recomienda **rechazar o enviar a revisión manual** esta solicitud.")
@@ -150,30 +194,32 @@ def mostrar_shap(nombre, res, fila):
 
 # ============================== SIMULADOR ==============================
 st.caption(
-    "Ingresa el perfil de un solicitante. Si un dato no se conoce, marca «No disponible»: "
-    "el modelo trata la ausencia como información, igual que en el entrenamiento."
+    "Completa el perfil de la solicitud. Marca «No disponible» cuando desconozcas un dato; "
+    "el modelo también considera la ausencia como información."
 )
 izq, der = st.columns(2)
 with izq:
-    st.subheader("Préstamo y propiedad")
-    loan = campo_numerico("Monto del préstamo solicitado (LOAN)", "LOAN", 16300, 100,
-                          "Obligatorio: en los datos nunca falta.", opcional=False)
-    mortdue = campo_numerico("Deuda pendiente de la hipoteca (MORTDUE)", "MORTDUE", 65019.0, 500.0,
-                             "Monto que aún se debe de la hipoteca actual.")
-    value = campo_numerico("Valor actual de la propiedad (VALUE)", "VALUE", 89235.0, 500.0,
-                           "Si falta, el entrenamiento muestra morosidad muy alta (casi todos eran morosos).")
-    reason = st.selectbox("Motivo del préstamo (REASON)", [NO_ESPECIFICADO] + OPCIONES["REASON"], key="reason",
-                          help="DebtCon = consolidar deudas; HomeImp = mejoras del hogar.")
-    job = st.selectbox("Ocupación (JOB)", [NO_ESPECIFICADO] + OPCIONES["JOB"], key="job")
-    yoj = campo_numerico("Años en el trabajo actual (YOJ)", "YOJ", 7.0, 0.5, None)
+    with st.container(border=True):
+        st.subheader("Préstamo y propiedad")
+        loan = campo_numerico("Monto del préstamo solicitado (LOAN)", "LOAN", 16300, 100,
+                              "Monto solicitado.", opcional=False)
+        mortdue = campo_numerico("Deuda pendiente de la hipoteca (MORTDUE)", "MORTDUE", 65019.0, 500.0,
+                                 "Saldo pendiente de la hipoteca.")
+        value = campo_numerico("Valor actual de la propiedad (VALUE)", "VALUE", 89235.0, 500.0,
+                               "Valor estimado de la propiedad.")
+        reason = st.selectbox("Motivo del préstamo (REASON)", [NO_ESPECIFICADO] + OPCIONES["REASON"], key="reason",
+                              help="DebtCon: consolidar deudas; HomeImp: mejoras del hogar.")
+        job = st.selectbox("Ocupación (JOB)", [NO_ESPECIFICADO] + OPCIONES["JOB"], key="job")
+        yoj = campo_numerico("Años en el trabajo actual (YOJ)", "YOJ", 7.0, 0.5, None)
 with der:
-    st.subheader("Historial crediticio")
-    derog = campo_numerico("Reportes negativos graves (DEROG)", "DEROG", 0, 1, None)
-    delinq = campo_numerico("Líneas de crédito con mora (DELINQ)", "DELINQ", 0, 1, None)
-    clage = campo_numerico("Antigüedad de la línea de crédito más antigua, en meses (CLAGE)", "CLAGE", 173.0, 1.0, None)
-    ninq = campo_numerico("Consultas de crédito recientes (NINQ)", "NINQ", 1, 1, None)
-    clno = campo_numerico("Número de líneas de crédito (CLNO)", "CLNO", 20, 1, None)
-    st.caption("El ratio deuda/ingreso (DEBTINC) no se usa en estos modelos: el equipo decidió excluirlo.")
+    with st.container(border=True):
+        st.subheader("Historial crediticio")
+        derog = campo_numerico("Reportes negativos graves (DEROG)", "DEROG", 0, 1, None)
+        delinq = campo_numerico("Líneas de crédito con mora (DELINQ)", "DELINQ", 0, 1, None)
+        clage = campo_numerico("Antigüedad de la línea de crédito más antigua, en meses (CLAGE)", "CLAGE", 173.0, 1.0, None)
+        ninq = campo_numerico("Consultas de crédito recientes (NINQ)", "NINQ", 1, 1, None)
+        clno = campo_numerico("Número de líneas de crédito (CLNO)", "CLNO", 20, 1, None)
+        st.caption("DEBTINC no se utiliza en estos modelos.")
 
 valores = {
     "LOAN": loan, "MORTDUE": mortdue, "VALUE": value, "REASON": reason, "JOB": job, "YOJ": yoj,
@@ -195,9 +241,10 @@ except ValueError as e:
 columnas = st.columns(len(activos))
 for col, n in zip(columnas, activos):
     with col:
-        if len(activos) > 1:
-            st.markdown(f"#### {n}")
-        mostrar_resultado(n, resultados[n])
+        with st.container(border=True):
+            if len(activos) > 1:
+                st.markdown(f"#### {n}")
+            mostrar_resultado(n, resultados[n])
 if len(activos) > 1:
     p = [resultados[n]["puntaje"] for n in activos]
     mismo = len({resultados[n]["riesgo_alto"] for n in activos}) == 1
@@ -220,8 +267,10 @@ st.caption(
     "Los valores mostrados son los que ve el modelo; «X no disponible» indica que el dato faltaba."
 )
 if len(activos) == 1:
-    mostrar_shap(activos[0], resultados[activos[0]], fila)
+    with st.container(border=True):
+        mostrar_shap(activos[0], resultados[activos[0]], fila)
 else:
     for sub, n in zip(st.tabs(activos), activos):
         with sub:
-            mostrar_shap(n, resultados[n], fila)
+            with st.container(border=True):
+                mostrar_shap(n, resultados[n], fila)
