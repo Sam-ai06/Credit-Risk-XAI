@@ -1,14 +1,9 @@
 {
-  "modelo": "Light GBM (original)",
+  "modelo": "Light GBM (regularizado)",
   "semilla": 865,
   "datos": "outputs/hmeq_limpio.parquet",
   "filas_train": 4541,
   "filas_test": 1136,
-  "test_size": 0.2,
-  "columnas_excluidas": [
-    "DEBTINC",
-    "DEBTINC_FALTANTE"
-  ],
   "columnas_entrada": [
     "LOAN",
     "MORTDUE",
@@ -21,6 +16,7 @@
     "CLAGE",
     "NINQ",
     "CLNO",
+    "DEBTINC",
     "MORTDUE_FALTANTE",
     "VALUE_FALTANTE",
     "REASON_FALTANTE",
@@ -31,6 +27,7 @@
     "CLAGE_FALTANTE",
     "NINQ_FALTANTE",
     "CLNO_FALTANTE",
+    "DEBTINC_FALTANTE",
     "YOJ_MONTHS",
     "CLAGE_MAYOR_900_MESES",
     "CLAGE_CLNO_REVISAR"
@@ -53,6 +50,7 @@
     "CLAGE",
     "NINQ",
     "CLNO",
+    "DEBTINC",
     "MORTDUE_FALTANTE",
     "VALUE_FALTANTE",
     "REASON_FALTANTE",
@@ -63,19 +61,20 @@
     "CLAGE_FALTANTE",
     "NINQ_FALTANTE",
     "CLNO_FALTANTE",
+    "DEBTINC_FALTANTE",
     "YOJ_MONTHS",
     "CLAGE_MAYOR_900_MESES",
     "CLAGE_CLNO_REVISAR"
   ],
   "metricas_test": {
-    "auc": 0.9595157055334047,
-    "gini": 0.9190314110668094,
-    "ks": 0.8420986093552466
+    "auc": 0.962287270251872,
+    "gini": 0.924574540503744,
+    "ks": 0.8092190994845861
   },
   "metricas_train": {
-    "auc": 0.9999784232566903,
-    "gini": 0.9999568465133806,
-    "ks": 0.9961447525968066
+    "auc": 0.9852083827167247,
+    "gini": 0.9704167654334495,
+    "ks": 0.8810082113183694
   },
   "umbral": 0.5,
   "versiones": {
