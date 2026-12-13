@@ -1,7 +1,8 @@
 """
 PASO 2b · Carga del modelo y predicción (sin Streamlit, para poder probarlo aparte).
 
-Lee lo que dejó `exportar_modelo.py`: el Pipeline completo y su JSON de metadatos.
+Lee lo que exporta el notebook `modelo-regresión.ipynb` (celda final): Pipelines completos (.joblib), sus
+metadatos (.json) y el listado `modelos_disponibles.json`.
 Se ejecuta siempre con la RAÍZ del repo como carpeta de trabajo (rutas relativas).
 """
 import json
@@ -9,35 +10,34 @@ import json
 import joblib
 import sklearn
 
-RUTA_MODELO = "models/modelo_final.joblib"
-RUTA_META = "models/modelo_final_meta.json"
-
-
-def cargar(ruta_modelo=RUTA_MODELO, ruta_meta=RUTA_META):
-    """Devuelve (pipeline, metadatos). Lanza FileNotFoundError si aún no se exportó el modelo."""
-    modelo = joblib.load(ruta_modelo)
-    with open(ruta_meta, encoding="utf-8") as f:
-        meta = json.load(f)
-    return modelo, meta
-
-
-# Modelos que la app puede mostrar: el final (siempre) y, si existe, el regularizado para compararlos.
-RUTAS_MODELOS = [
-    (RUTA_MODELO, RUTA_META),
-    ("models/modelo_regularizado.joblib", "models/modelo_regularizado_meta.json"),
-]
+RUTA_MODELOS = "models/"
+RUTA_MANIFIESTO = RUTA_MODELOS + "modelos_disponibles.json"
 
 
 def cargar_todos():
-    """{nombre: (pipeline, metadatos)} con los modelos exportados que existan (el final va primero)."""
+    """
+    {nombre: (pipeline, metadatos)} con los modelos que lista `models/modelos_disponibles.json`
+    (lo escribe la celda final del notebook `modelo-regresión.ipynb`). El predeterminado va primero.
+    Lanza FileNotFoundError si todavía no se ejecutó la exportación del notebook.
+    """
+    with open(RUTA_MANIFIESTO, encoding="utf-8") as f:
+        manifiesto = json.load(f)
     modelos = {}
-    for ruta_modelo, ruta_meta in RUTAS_MODELOS:
-        try:
-            modelo, meta = cargar(ruta_modelo, ruta_meta)
-        except FileNotFoundError:
-            continue
-        modelos[meta["modelo"]] = (modelo, meta)
+    for item in manifiesto["modelos"]:
+        modelo = joblib.load(RUTA_MODELOS + item["archivo"])
+        with open(RUTA_MODELOS + item["metadatos"], encoding="utf-8") as f:
+            meta = json.load(f)
+        modelos[item["nombre"]] = (modelo, meta)
+    primero = manifiesto.get("modelo_predeterminado")
+    if primero in modelos:
+        modelos = {primero: modelos[primero], **{k: v for k, v in modelos.items() if k != primero}}
     return modelos
+
+
+def cargar():
+    """Devuelve (pipeline, metadatos) del modelo predeterminado. Lo usan los scripts de prueba."""
+    nombre, (modelo, meta) = next(iter(cargar_todos().items()))
+    return modelo, meta
 
 
 def avisos_version(meta):

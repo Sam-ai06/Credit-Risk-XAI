@@ -6,6 +6,10 @@
   "datos": "outputs/hmeq_limpio.parquet",
   "filas_train": 4541,
   "filas_test": 1136,
+  "columnas_excluidas": [
+    "DEBTINC",
+    "DEBTINC_FALTANTE"
+  ],
   "columnas_entrada": [
     "LOAN",
     "MORTDUE",
@@ -18,7 +22,6 @@
     "CLAGE",
     "NINQ",
     "CLNO",
-    "DEBTINC",
     "MORTDUE_FALTANTE",
     "VALUE_FALTANTE",
     "REASON_FALTANTE",
@@ -29,7 +32,6 @@
     "CLAGE_FALTANTE",
     "NINQ_FALTANTE",
     "CLNO_FALTANTE",
-    "DEBTINC_FALTANTE",
     "YOJ_MONTHS",
     "CLAGE_MAYOR_900_MESES",
     "CLAGE_CLNO_REVISAR"
@@ -52,7 +54,6 @@
     "CLAGE",
     "NINQ",
     "CLNO",
-    "DEBTINC",
     "MORTDUE_FALTANTE",
     "VALUE_FALTANTE",
     "REASON_FALTANTE",
@@ -63,31 +64,26 @@
     "CLAGE_FALTANTE",
     "NINQ_FALTANTE",
     "CLNO_FALTANTE",
-    "DEBTINC_FALTANTE",
     "YOJ_MONTHS",
     "CLAGE_MAYOR_900_MESES",
     "CLAGE_CLNO_REVISAR"
   ],
   "metricas_test": {
-    "auc": 0.962287270251872,
-    "gini": 0.924574540503744,
-    "ks": 0.8092190994845861
+    "auc": 0.9254205971020131,
+    "gini": 0.8508411942040262,
+    "ks": 0.7208693960906349
   },
   "metricas_train": {
-    "auc": 0.9852083827167247,
-    "gini": 0.9704167654334495,
-    "ks": 0.8810082113183694
-  },
-  "ponderacion_clases": {
-    "parametro": "class_weight",
-    "valor": "balanced"
+    "auc": 0.9757495639066669,
+    "gini": 0.9514991278133338,
+    "ks": 0.83713782980508
   },
   "umbral": 0.5,
   "versiones": {
-    "python": "3.14.8",
+    "python": "3.14.2",
     "scikit-learn": "1.9.1",
-    "pandas": "3.1.1",
-    "numpy": "2.5.3",
+    "pandas": "3.1.2",
+    "numpy": "2.5.5",
     "lightgbm": "4.7.0",
     "catboost": "1.2.10",
     "shap": "0.54.1"

@@ -247,24 +247,26 @@ Resultado en test (una sola vez): AUC 0.960, Gini 0.919, KS 0.842. La versión r
 **Limitaciones a declarar:** (1) el modelo aprende mucho de la ausencia de datos (`VALUE_FALTANTE`, etc.), cierto en este dataset pero quizá no en otros; (2) el puntaje no es una probabilidad calibrada; (3) con un perfil con solo el monto el puntaje es ~0.37, es decir, quedaría aprobado con aviso de datos faltantes.
 
 
-## 10-dic: la app compara el modelo original con el regularizado
+## 13-dic: modelos exportados desde el notebook y app simplificada
 
-**Por qué:** parte del grupo duda de que Light GBM (original) generalice y piensa que memoriza. En lugar de discutirlo, la app permite verlo.
+**Qué pidió el tutor**
+1. Que el simulador deje solo el panel principal (formulario, resultado, waterfall y tablas de factores), con los **dos modelos** (Light GBM original y regularizado) y su **comparación**. Se quitaron las pestañas «Prueba con datos reales» y «¿Memoriza o aprende?», y con ellas `validacion.py`, `validar_modelos.py`, `datos_validacion.csv` y `models/validacion.json`.
+2. Que el `.joblib` salga **del notebook de Sam**. Ahora la última sección de `notebooks/modelo-regresión.ipynb` (7. Exportación) guarda, sin reentrenar, los modelos ya ajustados en el cuaderno.
 
-**Qué hay en la app (3 pestañas)**
-1. **Simulador:** en la barra lateral se elige «Light GBM (original)», «Light GBM (regularizado)» o «Comparar ambos» (puntajes y dictámenes lado a lado, aviso si discrepan, SHAP de cada uno).
-2. **Prueba con datos reales:** muestra de solicitudes del dataset (de prueba, que el modelo no vio, o de entrenamiento) con el puntaje, dictamen y acierto de cada modelo, y métricas en la muestra y en todo el conjunto. Incluye «solicitudes muy similares»: copias de una solicitud real con los datos variados (0–30 %) y la distribución de puntajes de cada modelo.
-3. **¿Memoriza o aprende?:** AUC en entrenamiento / prueba / validación cruzada, prueba de **etiquetas mezcladas** y efecto de **variar los datos**, con una lectura generada a partir de los números.
+**Cómo funciona la exportación**
+- Cada modelo se guarda dentro de un `Pipeline` de dos pasos: `codificar` (el `preprocesador` de la sección 3, ajustado con `X_train`) y `modelo`. Así la app le entrega los datos crudos de 24 columnas.
+- Antes de guardar, la celda comprueba que el Pipeline con datos crudos da las mismas probabilidades que el cuaderno con datos ya codificados.
+- Escribe en `models/`: `light-gbm-original.joblib` y `light-gbm-regularizado.joblib`, un `_meta.json` por cada uno (métricas, columnas, versiones, umbral 0.5) y `modelos_disponibles.json`, el listado que lee `app/prediccion.py`. El predeterminado es Light GBM (original), elegido por validación cruzada.
 
-**Archivos nuevos**
-- `app/validacion.py`: funciones (puntuar, perturbar, métricas). `app/validar_modelos.py`: genera `app/datos_validacion.csv` y `models/validacion.json`.
-- `exportar_modelo.py --ambos` guarda también `models/modelo_regularizado.joblib` y su JSON.
+**Cambios en `app/`**
+- `prediccion.py`: carga los modelos desde `models/modelos_disponibles.json` (el predeterminado va primero).
+- `app.py`: una sola vista; selector «Light GBM (original) / (regularizado) / Comparar ambos»; en comparación muestra puntaje y dictamen de cada modelo lado a lado, avisa si discrepan y explica cada uno con SHAP.
+- `exportar_modelo.py` ya no produce los modelos de la app. Se conserva como verificación independiente y porque `casos.py` y `comparar_modelos_cv.py` usan sus constantes y `cargar_datos`.
 
 **Orden para regenerar**
-1. `python app/exportar_modelo.py --ambos`
+1. Ejecutar el notebook `modelo-regresión.ipynb` completo (kernel con `notebooks` como directorio de trabajo); la última celda escribe en `models/`.
 2. `python app/generar_casos_demo.py`
-3. `python app/comparar_modelos_cv.py` (si no existe `models/comparacion_cv.csv`)
-4. `python app/validar_modelos.py`
-5. `streamlit run app/app.py`
+3. `python app/probar_entrada.py`, `python app/probar_casos.py`, `python app/probar_shap.py`
+4. `streamlit run app/app.py`
 
-**Cómo interpretar:** un AUC de entrenamiento mayor que el de prueba es normal. Memorizar sería que la prueba y la validación cruzada caigan mucho, o que el modelo cambie de decisión con variaciones pequeñas. Esas pruebas no garantizan el rendimiento con datos de otra época u otra entidad.
+**Archivos que no se usan y se eliminaron del repo:** los `.joblib` y `_meta.json` antiguos (`modelo_final`, `modelo_regularizado`, `catboost-regularizado`, `random-forest-regularizado`, `regresion-logistica-tradicional`), que se entrenaron con `DEBTINC` (26 columnas) y no encajan con el simulador actual.

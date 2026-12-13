@@ -1,4 +1,9 @@
 """
+NOTA (13-dic): los modelos que usa la app ahora los exporta la última sección del notebook
+`notebooks/modelo-regresión.ipynb`. Este script queda como verificación independiente (repite el mismo
+procedimiento fuera del notebook) y como fuente de constantes y `cargar_datos` para casos.py y comparar_modelos_cv.py.
+No hace falta ejecutarlo para que la app funcione.
+
 PASO 2a · Exportar el modelo final para el simulador.
 
 Ejecutar desde la RAÍZ del repo (con la carpeta `models/` ya creada):
