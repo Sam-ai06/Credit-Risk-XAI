@@ -1,11 +1,15 @@
 {
-  "modelo": "CatBoost (regularizado)",
-  "archivo": "catboost-regularizado.joblib",
+  "modelo": "Light GBM (original)",
+  "archivo": "light-gbm-original.joblib",
   "semilla": 865,
   "test_size": 0.2,
   "datos": "outputs/hmeq_limpio.parquet",
   "filas_train": 4541,
   "filas_test": 1136,
+  "columnas_excluidas": [
+    "DEBTINC",
+    "DEBTINC_FALTANTE"
+  ],
   "columnas_entrada": [
     "LOAN",
     "MORTDUE",
@@ -18,7 +22,6 @@
     "CLAGE",
     "NINQ",
     "CLNO",
-    "DEBTINC",
     "MORTDUE_FALTANTE",
     "VALUE_FALTANTE",
     "REASON_FALTANTE",
@@ -29,7 +32,6 @@
     "CLAGE_FALTANTE",
     "NINQ_FALTANTE",
     "CLNO_FALTANTE",
-    "DEBTINC_FALTANTE",
     "YOJ_MONTHS",
     "CLAGE_MAYOR_900_MESES",
     "CLAGE_CLNO_REVISAR"
@@ -52,7 +54,6 @@
     "CLAGE",
     "NINQ",
     "CLNO",
-    "DEBTINC",
     "MORTDUE_FALTANTE",
     "VALUE_FALTANTE",
     "REASON_FALTANTE",
@@ -63,31 +64,26 @@
     "CLAGE_FALTANTE",
     "NINQ_FALTANTE",
     "CLNO_FALTANTE",
-    "DEBTINC_FALTANTE",
     "YOJ_MONTHS",
     "CLAGE_MAYOR_900_MESES",
     "CLAGE_CLNO_REVISAR"
   ],
   "metricas_test": {
-    "auc": 0.9577263444520081,
-    "gini": 0.9154526889040162,
-    "ks": 0.7936886122726831
+    "auc": 0.9595157055334047,
+    "gini": 0.9190314110668094,
+    "ks": 0.8420986093552466
   },
   "metricas_train": {
-    "auc": 0.9686155632137798,
-    "gini": 0.9372311264275597,
-    "ks": 0.8227780512857916
-  },
-  "ponderacion_clases": {
-    "parametro": "auto_class_weights",
-    "valor": "Balanced"
+    "auc": 0.9999784232566903,
+    "gini": 0.9999568465133806,
+    "ks": 0.9961447525968066
   },
   "umbral": 0.5,
   "versiones": {
-    "python": "3.14.8",
+    "python": "3.14.2",
     "scikit-learn": "1.9.1",
-    "pandas": "3.1.1",
-    "numpy": "2.5.3",
+    "pandas": "3.1.2",
+    "numpy": "2.5.5",
     "lightgbm": "4.7.0",
     "catboost": "1.2.10",
     "shap": "0.54.1"
