@@ -39,4 +39,4 @@ pip install -r app/requirements.txt
 streamlit run app/app.py
 ```
 
-Para regenerar el modelo y las pruebas: `python app/exportar_modelo.py`, luego `python app/generar_casos_demo.py` y los scripts `app/probar_*.py`. Para comparar modelos por CV: `python app/comparar_modelos_cv.py`. Detalles de cada paso en `app/DOCUMENTACION.md`.
+Los modelos se exportan desde la última sección de `notebooks/modelo-regresión.ipynb` (a `models/`); después se ejecutan `python app/generar_casos_demo.py` y los scripts `app/probar_*.py`. Para comparar modelos por CV: `python app/comparar_modelos_cv.py`. Detalles de cada paso en `app/DOCUMENTACION.md`.
