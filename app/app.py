@@ -10,18 +10,18 @@ import streamlit as st
 
 from entrada import NO_ESPECIFICADO, OPCIONES, advertencias, construir_fila
 from explicacion import crear_explicador, explicar, figura_waterfall, tabla_factores
-from prediccion import avisos_version, cargar, evaluar
+from prediccion import NOMBRE_POR_DEFECTO, avisos_version, cargar, evaluar, listar_modelos
 
 st.set_page_config(page_title="Simulador de riesgo crediticio", layout="wide")
 
 
 @st.cache_resource
-def modelo_cargado():
-    return cargar()
+def modelo_cargado(nombre):
+    return cargar(nombre)
 
 
 @st.cache_resource
-def explicador_cargado(_modelo):
+def explicador_cargado(nombre, _modelo):
     return crear_explicador(_modelo)
 
 
@@ -59,17 +59,31 @@ def cargar_caso():
 
 
 try:
-    modelo, meta = modelo_cargado()
+    nombres_modelo = listar_modelos()
 except FileNotFoundError:
-    st.error("No se encontró `models/modelo_final.joblib`. Ejecuta primero `python app/exportar_modelo.py` "
-             "desde la raíz del repositorio y vuelve a abrir el simulador desde esa misma carpeta.")
+    st.error("No se encontró `models/modelos_disponibles.json`. Ejecuta el notebook de modelos hasta su última "
+             "celda de exportación y vuelve a abrir el simulador desde la raíz del repositorio.")
+    st.stop()
+if not nombres_modelo:
+    st.error("El manifiesto no contiene modelos exportados. Ejecuta la última celda del notebook de modelos.")
+    st.stop()
+
+with st.sidebar:
+    st.header("Modelo")
+    indice_default = (nombres_modelo.index(NOMBRE_POR_DEFECTO)
+                      if NOMBRE_POR_DEFECTO in nombres_modelo else 0)
+    nombre_modelo = st.selectbox("Modelo para esta predicción", nombres_modelo, index=indice_default)
+
+try:
+    modelo, meta = modelo_cargado(nombre_modelo)
+except FileNotFoundError as e:
+    st.error(f"No se encontró un artefacto requerido para {nombre_modelo}: {e}")
     st.stop()
 except Exception as e:  # versiones distintas de las librerías, archivo dañado, etc.
     st.error(f"No se pudo cargar el modelo: {e}")
     st.stop()
 
 with st.sidebar:
-    st.header("Modelo")
     st.write(meta["modelo"])
     m = meta["metricas_test"]
     st.metric("AUC (test)", f"{m['auc']:.3f}")
@@ -161,10 +175,14 @@ if res["riesgo_alto"]:
 else:
     st.success("El modelo indica **riesgo bajo**: la solicitud puede aprobarse.")
 st.caption(
-    "El puntaje no es una probabilidad calibrada: el modelo se entrenó con `class_weight='balanced'`, que "
-    "eleva los puntajes (en los datos, ~20 % de los solicitantes fueron morosos). Úsalo para ordenar "
-    "solicitantes por riesgo y apoyar la decisión, no como la probabilidad real de impago."
+    "El puntaje no se ha calibrado como probabilidad real de impago. Úsalo para ordenar solicitudes "
+    "por riesgo y apoyar la decisión, no como una probabilidad garantizada."
 )
+if meta.get("ponderacion_clases"):
+    st.caption(
+        f"Este modelo usa ponderación de clases ({meta['ponderacion_clases']['parametro']}="
+        f"`{meta['ponderacion_clases']['valor']}`), que afecta los puntajes."
+    )
 
 with st.expander("Ver la fila enviada al modelo"):
     st.dataframe(fila.T.rename(columns={0: "valor"}))
@@ -172,17 +190,20 @@ with st.expander("Ver la fila enviada al modelo"):
 st.divider()
 st.subheader("¿Por qué este puntaje? (explicación SHAP)")
 try:
-    ex = explicar(modelo, explicador_cargado(modelo), fila)
+    ex = explicar(modelo, explicador_cargado(nombre_modelo, modelo), fila)
 except ImportError:
     st.warning("Falta la librería `shap`. Instálala con `pip install shap` y vuelve a abrir el simulador.")
 else:
     if abs(ex["puntaje_reconstruido"] - res["puntaje"]) > 1e-4:
         st.warning("La explicación no cuadra con el puntaje mostrado; no la tomes como válida.")
     st.pyplot(figura_waterfall(ex), clear_figure=True)
+    escala = ("log-odds" if ex["escala"] == "log-odds"
+              else "escala de salida del modelo")
     st.caption(
         "Se parte del valor base E[f(x)] (el resultado «promedio» del modelo) y cada barra lo mueve: "
-        "**roja = sube el riesgo**, **azul = lo baja**. La escala es log-odds, la interna del modelo. "
-        "Los valores mostrados son los que ve el modelo, ya imputados; «X no disponible» indica que el dato faltaba."
+        f"**roja = sube el riesgo**, **azul = lo baja**. La escala es {escala}. "
+        "Los valores mostrados son los que ve el modelo tras el preprocesamiento; "
+        "«X no disponible» indica que el dato faltaba."
     )
     suben, bajan = tabla_factores(ex)
     t1, t2 = st.columns(2)

@@ -7,20 +7,26 @@ sys.path.insert(0, 'app')
 import entrada as E
 import prediccion as P
 
-modelo, meta = P.cargar()
-print('Modelo:', meta['modelo'], '| AUC test', round(meta['metricas_test']['auc'], 3))
-print('Columnas del modelo == columnas de entrada.py:', list(modelo.feature_names_in_) == E.COLUMNAS_MODELO)
-for a in P.avisos_version(meta):
-    print('AVISO:', a)
-
 datos = pd.read_csv('input/hmeq.csv')
-print('\nfila | BAD real | puntaje | dictamen')
-for i in [0, 4, 5, 100, 2000, 3000, 5000]:
-    r = datos.loc[i]
-    vals = {k: (None if pd.isna(r[k]) else r[k]) for k in ['LOAN'] + E.NUMERICAS_OPCIONALES + E.CATEGORICAS}
-    res = P.evaluar(modelo, E.construir_fila(vals), meta['umbral'])
-    print(f"{i:5d} | {int(r.BAD):8d} | {res['puntaje']:.3f}   | {'ALTO' if res['riesgo_alto'] else 'bajo'}")
+print('fila | modelo | BAD real | puntaje | dictamen')
+for nombre in P.listar_modelos():
+    modelo, meta = P.cargar(nombre)
+    assert list(modelo.feature_names_in_) == list(E.COLUMNAS_MODELO)
+    print(f"\nModelo: {nombre} | AUC test {meta['metricas_test']['auc']:.3f}")
+    print('Columnas del modelo == columnas de entrada.py: True')
+    for aviso in P.avisos_version(meta):
+        print('AVISO:', aviso)
+    for i in [0, 4, 5, 100, 2000, 3000, 5000]:
+        r = datos.loc[i]
+        vals = {k: (None if pd.isna(r[k]) else r[k]) for k in
+                ['LOAN'] + E.NUMERICAS_OPCIONALES + E.CATEGORICAS}
+        res = P.evaluar(modelo, E.construir_fila(vals), meta['umbral'])
+        assert 0.0 <= res['puntaje'] <= 1.0
+        print(f"{i:5d} | {nombre} | {int(r.BAD):8d} | {res['puntaje']:.3f} | "
+              f"{'ALTO' if res['riesgo_alto'] else 'bajo'}")
+
 # columna de más: se descarta; columna de menos: error claro
+modelo, _ = P.cargar()
 f = E.construir_fila({'LOAN': 15000}); f['EXTRA'] = 1
 P.evaluar(modelo, f, 0.5); print('\nColumna sobrante: descartada sin error (OK)')
 try:

@@ -9,18 +9,21 @@ import casos as C
 import entrada as E
 import prediccion as P
 
-modelo, meta = P.cargar()
-
 print('=== 1. Simulador vs. notebook en el conjunto de prueba ===')
-t = C.evaluar_test(modelo)
-dif = np.abs(t['puntaje'] - t['puntaje_matriz']).max()
-print(f"Filas de prueba: {len(t)} | diferencia máxima entre ambos caminos: {dif:.2e}")
-assert dif < 1e-9, 'El simulador NO reproduce al notebook'
-auc = roc_auc_score(t['BAD'], t['puntaje'])
-print(f"AUC por el camino del simulador: {auc:.3f} (el JSON guarda {meta['metricas_test']['auc']:.3f})")
-assert abs(auc - meta['metricas_test']['auc']) < 1e-9
-alto = t['puntaje'] >= meta['umbral']
-print(f"Con umbral {meta['umbral']}: recall {alto[t.BAD == 1].mean():.3f} | precisión {t.BAD[alto].mean():.3f} | rechaza {alto.mean():.1%} de las solicitudes")
+for nombre in P.listar_modelos():
+    modelo, meta = P.cargar(nombre)
+    t = C.evaluar_test(modelo)
+    dif = np.abs(t['puntaje'] - t['puntaje_matriz']).max()
+    print(f"{nombre}: filas {len(t)} | diferencia máxima entre ambos caminos: {dif:.2e}")
+    assert dif < 1e-9, f'El simulador NO reproduce al notebook para {nombre}'
+    auc = roc_auc_score(t['BAD'], t['puntaje'])
+    print(f"  AUC del simulador: {auc:.3f} (metadatos: {meta['metricas_test']['auc']:.3f})")
+    assert abs(auc - meta['metricas_test']['auc']) < 1e-9
+    alto = t['puntaje'] >= meta['umbral']
+    print(f"  Umbral {meta['umbral']}: recall {alto[t.BAD == 1].mean():.3f} | "
+          f"precisión {t.BAD[alto].mean():.3f} | rechaza {alto.mean():.1%}")
+
+modelo, meta = P.cargar()
 
 print('\n=== 2. Casos extremos (no deben romper la app) ===')
 def puntaje(v):

@@ -1,16 +1,16 @@
 # Simulador Streamlit · documentación paso a paso
 
-Responsable: simulador (Streamlit). Todo vive en la carpeta `app/`. **No se modifica ningún archivo existente del proyecto** (notebooks, `outputs/`, README).
+Responsable: simulador (Streamlit). La app y sus pruebas viven en `app/`; el notebook de modelos se usa para entrenar y exportar los modelos que consume.
 
 ## Mapa de pasos
 
 | Paso | Qué se hace | Estado |
 |---|---|---|
 | 1 | Formulario + construcción de la fila de entrada (misma transformación que el entrenamiento) | **Hecho** |
-| 2a | Exportar el modelo final a un único Pipeline guardado (`models/modelo_final.joblib`) | **Hecho y ejecutado** (Light GBM regularizado: AUC test 0,962, Gini 0,925, KS 0,809; AUC train 0,985) |
-| 2b | Cargar el pipeline en el simulador y mostrar puntaje + dictamen | **Hecho y verificado en el Codespace** |
-| 3 | Explicación SHAP del solicitante (gráfico waterfall) | **Hecho y verificado en el Codespace** |
-| 4 | Pruebas con casos reales del dataset y manejo de errores | **Hecho** (falta ejecutarlo en el Codespace) |
+| 2a | Exportar cuatro modelos entrenados en el notebook, cada uno como Pipeline con metadatos | **Implementado** (ejecutar la última celda del notebook para generar los artefactos) |
+| 2b | Seleccionar y cargar un modelo en el simulador; mostrar puntaje + dictamen | **Implementado** |
+| 3 | Explicación SHAP del solicitante (gráfico waterfall) | **Implementado** (explicador para árboles y regresión logística) |
+| 4 | Pruebas con casos reales del dataset y manejo de errores | **Verificado localmente** |
 | 5 | Despliegue (Streamlit Cloud) y README del simulador | Pendiente |
 
 ---
@@ -46,72 +46,49 @@ Responsable: simulador (Streamlit). Todo vive en la carpeta `app/`. **No se modi
 - `CLNO_FALTANTE` fue siempre 0 en el entrenamiento (tras el filtro de filas, `CLNO` ya no tiene nulos). Si el analista marca `CLNO` como no disponible, el simulador pone la bandera en 1, algo que el modelo nunca vio. El efecto es mínimo, pero si el equipo elimina esa columna (recomendado, es constante) deja de importar.
 - Si el equipo también elimina `YOJ_MONTHS` (es `YOJ × 12`) o agrega ratios financieros, **`construir_fila` hay que actualizarlo** para que coincida con las columnas finales del modelo (se hará en el Paso 2 al conocer `feature_names_in_` del pipeline guardado).
 
-### Decisiones pendientes con el equipo (necesarias para el Paso 2)
-| Qué | Dónde se define | Qué necesito saber |
+### Configuración del modelo
+| Parámetro | Fuente | Estado / nota |
 |---|---|---|
-| Nombre y ruta del modelo guardado | quien guarde el `.joblib` | por ejemplo `models/modelo_final.joblib` |
-| ¿El archivo es el `Pipeline` completo (preprocesado + modelo)? | notebook de modelos | si no, el simulador también necesita el codificador, el imputador y el escalador |
-| Umbral de decisión (aprobar / rechazar) | equipo | por ejemplo 0,5, o uno que equilibre recall y precisión |
-| Columnas finales del modelo | notebook de modelos | si se quitan columnas o se añaden ratios |
+| Umbral de decisión (aprobar / rechazar) | equipo | Actualmente 0,5; validar según el costo de falsos positivos y falsos negativos. |
+| Columnas finales del modelo | `notebooks/modelo-regresión.ipynb` y `app/entrada.py` | Deben coincidir; actualizar `construir_fila` si se cambian. |
 
 ---
 
-## Paso 2a · Exportar el modelo (`app/exportar_modelo.py`)
+## Paso 2a · Exportar modelos entrenados en el notebook
 
-### Qué se encontró
-Revisando los notebooks y el repo: **no hay ningún modelo guardado** (ni `.joblib` ni `.pkl`). El modelo de `modelo-regresión.ipynb` existe solo en memoria mientras el notebook corre, y además el preprocesado está en pasos sueltos (`preprocesador`, `imputer`, `modelo`). El simulador necesita todo junto y guardado en disco; el modelo serializado también es un entregable obligatorio.
+### Qué se exporta
+La última celda de `notebooks/modelo-regresión.ipynb` pasa al exportador los objetos que el notebook ya ajustó. Se exportan cuatro opciones: regresión logística tradicional y Random Forest, LightGBM y CatBoost regularizados. No se incluyen Lasso, las variantes de árboles originales ni los experimentos sin `DEBTINC`.
 
-### Qué se hizo
-`exportar_modelo.py` repite los pasos del notebook (mismos datos `outputs/hmeq_limpio.parquet`, semilla 865, split 80/20 estratificado, mismos hiperparámetros de la sección 6 y 6.2) y guarda **un solo Pipeline**:
+Cada opción se guarda como Pipeline completo en `models/`: codificación one-hot e imputación de `DEBTINC` en todos; la regresión logística incluye además el escalador que ajustó el notebook. Los modelos de árboles no se escalan. El exportador no instancia ni vuelve a entrenar los estimadores.
 
-`codificar (one-hot REASON/JOB)` → `imputar (mediana de train; solo DEBTINC tiene nulos)` → `modelo`
+El manifiesto `models/modelos_disponibles.json` enumera las opciones y su modelo predeterminado. Cada `.joblib` tiene un JSON de metadatos asociado con columnas, semilla, split, métricas train/test, umbral y versiones de librerías.
 
-También guarda `models/modelo_final_meta.json` con las columnas de entrada, las métricas (AUC, Gini, KS en train y test), el umbral y las versiones de las librerías.
+Antes de guardar, el exportador contrasta las probabilidades de cada Pipeline con las de los estimadores ajustados por el notebook en el mismo conjunto de test (tolerancia `1e-9`) y detiene la exportación si no coinciden.
 
-### Por qué así
-1. **Un solo objeto** evita que el simulador tenga que reconstruir a mano el preprocesado (fuente típica de errores) y permite calcular SHAP después con `pipeline[:-1].transform(...)` y `pipeline[-1]`.
-2. **No se tocan los notebooks.** El script reproduce el procedimiento y, antes de guardar, **comprueba que las probabilidades en test coinciden** con las del procedimiento paso a paso (tolerancia 1e-9). Si no coinciden, se detiene y no guarda nada.
-3. **Sin escalado**, igual que el notebook: los modelos de árboles no lo necesitan.
-4. **Las versiones se guardan en el JSON** porque un `.joblib` solo se carga de forma fiable con la misma versión de scikit-learn con la que se creó.
-
-### Cómo ejecutarlo (en el Codespace, desde la raíz del repo)
-1. `mkdir models`
-2. `python app/exportar_modelo.py` (usa «Light GBM (regularizado)»). Para otro modelo, pasa su nombre exacto entre comillas: `python app/exportar_modelo.py "CatBoost (regularizado)"`.
-3. Debe imprimir `Comprobación OK: el Pipeline reproduce al notebook...`, `Guardado: models/modelo_final.joblib ...` y las métricas de test.
-
-### Qué se probó
-Aquí solo estaba disponible Random Forest (no hay LightGBM, CatBoost ni SHAP). Con «Random Forest (regularizado)» la comprobación de equivalencia pasó, el AUC de test fue 0,938 (igual que en el análisis previo), y el `.joblib` se cargó en un proceso nuevo y predijo correctamente a partir de filas creadas con `construir_fila`. Las columnas de entrada guardadas coinciden con las 26 de `entrada.py`. Con LightGBM y CatBoost la lógica es la misma, pero **tienes que ejecutarlos tú** en el Codespace.
-
-### Decisiones pendientes con el equipo
-| Qué | Nota |
-|---|---|
-| **Modelo final** | Elegirlo por AUC de **validación cruzada en train**, no por AUC de test. En mi reproducción, el boosting regularizado fue el mejor con poca brecha entre train y test. Confirmen con la tabla de su notebook y cambien el nombre en el comando. |
-| **Umbral de decisión** | Está en 0,5 en el JSON como valor provisional. Como los modelos usan `class_weight='balanced'`, 0,5 ya compensa el desbalance, pero el equipo debe decidirlo y justificarlo (¿priorizar recall de morosos o precisión?). No elegirlo mirando el test. |
-| **Subir el `.joblib` a GitHub** | Streamlit Cloud lo necesita en el repo. Con árboles pesa pocos MB. No está en `.gitignore`. |
-| **Columnas finales** | Si se añaden ratios o se quitan columnas (`YOJ_MONTHS`, `CLNO_FALTANTE`), hay que reentrenar con esas columnas y actualizar `construir_fila`. |
-
-### Una observación importante para la sustentación
-Con un perfil casi vacío (solo el monto del préstamo), el modelo da ~68 % de riesgo, porque las banderas de faltante pesan mucho en el modelo. Es coherente con los datos (cuando faltan `DEBTINC` o `VALUE`, la morosidad histórica es muy alta), pero conviene explicarlo: el modelo **no está diciendo que ese solicitante sea malo, sino que perfiles con información faltante fueron muy morosos en este dataset**.
+### Cómo generar los artefactos
+1. Ejecuta `notebooks/modelo-regresión.ipynb` de principio a fin. El notebook usa semilla 865 y split estratificado 80/20.
+2. Ejecuta la última celda, que guarda los cuatro `.joblib`, sus JSON y `models/modelos_disponibles.json` en `models/`.
+3. La app carga las opciones del manifiesto; no ejecutes `python app/exportar_modelo.py` para entrenar o exportar. Ese módulo solo recibe los modelos ya ajustados por el notebook.
 
 ---
 
 ## Paso 2b · Cargar el modelo y mostrar el dictamen
 
 ### Qué se hizo
-- `app/prediccion.py` (sin Streamlit): `cargar()` lee el Pipeline y el JSON; `evaluar()` devuelve el puntaje de riesgo y el dictamen; `alinear()` deja la fila con las columnas exactas del modelo; `avisos_version()` compara versiones de scikit-learn.
-- `app/app.py` actualizado: carga el modelo una sola vez (`st.cache_resource`), muestra en la barra lateral el modelo y sus métricas de test, y debajo del formulario el **puntaje de riesgo**, el **umbral**, el **dictamen** (riesgo alto/bajo) y un mensaje de recomendación. La fila de 26 columnas pasó a un desplegable.
-- `app/probar_modelo.py`: prueba automática del paso.
+- `app/prediccion.py`: `listar_modelos()` lee el manifiesto y `cargar(nombre)` carga el Pipeline y sus metadatos; `evaluar()` devuelve puntaje y dictamen.
+- `app/app.py`: la barra lateral permite seleccionar un modelo, muestra sus métricas y conserva el **puntaje**, el **umbral** y el **dictamen**.
+- `app/probar_modelo.py`: verifica las cuatro opciones con solicitudes de ejemplo.
 
 ### Por qué así
 1. **`alinear()` usa `modelo.feature_names_in_`.** Así el simulador siempre entrega al modelo exactamente las columnas con las que se entrenó. Si el equipo quita una columna (por ejemplo `YOJ_MONTHS`), sobra en la fila y se descarta sin error; si añade una (por ejemplo ratios), el error dice qué columna falta y que hay que actualizar `entrada.py`. Evita fallos silenciosos.
-2. **Se llama «puntaje de riesgo» y no «probabilidad de impago».** Los modelos se entrenaron con `class_weight='balanced'`, que eleva sus puntajes (en los datos ~20 % fueron morosos, pero un perfil casi vacío da ~68 %). El puntaje sirve para ordenar solicitantes por riesgo, no es una probabilidad calibrada. La pantalla lo explica para no inducir a error.
-3. **Errores con mensaje claro:** si falta `models/modelo_final.joblib`, la app dice qué comando ejecutar; si el modelo no carga (por ejemplo, otra versión de scikit-learn), lo muestra en vez de romperse.
+2. **Se llama «puntaje de riesgo» y no «probabilidad calibrada de impago».** La regresión logística tradicional no usa pesos de clase; los árboles regularizados sí ajustan la clase minoritaria. Ninguno se calibró posteriormente, así que el puntaje sirve como apoyo para ordenar solicitudes, no como una probabilidad garantizada.
+3. **Errores con mensaje claro:** si falta el manifiesto o un artefacto, la app informa que se debe ejecutar la última celda del notebook; si un modelo no carga, muestra el error en vez de fallar silenciosamente.
 4. **El umbral viene del JSON** (`meta["umbral"]`, hoy 0,5). Cuando el equipo lo decida, se cambia en un solo sitio y la app lo refleja.
 5. **El resultado se actualiza en vivo** al cambiar cualquier campo; no hay botón, para que el analista vea el efecto de cada dato (por ejemplo, marcar `DEBTINC` como no disponible).
 
 ### Cómo instalarlo y probarlo (desde la raíz del repo)
-1. Copiar `prediccion.py`, `probar_modelo.py` y el nuevo `app.py` a `app/` (reemplaza el `app.py` anterior).
-2. `python app/probar_modelo.py` debe mostrar `Columnas del modelo == columnas de entrada.py: True`, una tabla con puntaje y dictamen de 7 solicitudes reales y las dos comprobaciones «OK» finales.
+1. Asegúrate de haber generado los artefactos del paso 2a.
+2. `python app/probar_modelo.py` debe cargar cada opción, comprobar las columnas contra `entrada.py` y predecir para solicitudes reales.
 3. `streamlit run app/app.py`. Debe verse la barra lateral con el modelo y sus métricas, y el bloque «Resultado del modelo» bajo el formulario.
 
 ### Qué debe verse al probar el simulador
@@ -132,16 +109,16 @@ Las filas de ejemplo salen de todo el CSV, así que algunas estuvieron en el ent
 - `app/probar_shap.py`: prueba automática; guarda un waterfall de ejemplo en `app/ejemplo_waterfall.png` (útil para las diapositivas).
 
 ### Por qué así
-1. **`TreeExplainer` sobre el último paso del Pipeline** (`modelo[-1]`) y los datos ya transformados con `modelo[:-1]`. SHAP debe ver exactamente lo que ve el modelo de árboles (columnas codificadas e imputadas), no la fila cruda.
-2. **Comprobación interna:** la app reconstruye el puntaje como `1 / (1 + e^-(base + suma de barras))` y lo compara con el puntaje mostrado. Si no coinciden (más de 1e-4) muestra un aviso y no hay que fiarse de la explicación. `probar_shap.py` hace la misma comprobación con 3 solicitudes reales y se detiene si falla.
-3. **Escala log-odds:** es la escala interna del modelo, en la que las contribuciones SHAP suman exactamente. Convertir cada barra a probabilidad no es aditivo y daría números engañosos; por eso la pantalla explica cómo leerlo en lugar de forzar porcentajes.
+1. **Explicador según el estimador.** Los árboles usan `TreeExplainer`; la regresión logística usa `LinearExplainer` con referencia en cero, el promedio de las variables tras el escalado. Ambos reciben las variables después de todo el preprocesamiento del Pipeline, no la fila cruda.
+2. **Comprobación interna:** en regresión logística y boosting, la app aplica la función logística a `base + suma de barras`; en Random Forest compara directamente esa suma con la salida del modelo. Si no coinciden (más de 1e-4) muestra un aviso. `probar_shap.py` comprueba cada opción con tres solicitudes reales.
+3. **Escala explícita:** logística y boosting se explican en log-odds; Random Forest, en la escala de salida del modelo. Las tablas identifican la escala para no presentar como equivalentes contribuciones de distinto tipo.
 4. **Etiquetas legibles:** `DEBTINC_FALTANTE` se muestra como «DEBTINC no disponible». Es el factor que más pesa en muchos casos, y así el analista lo entiende sin conocer los nombres internos.
 5. **`shap` se importa solo al usarlo.** Si no está instalado, el resto del simulador funciona y se muestra un aviso con el comando de instalación.
 6. **Manejo de formas:** según el modelo y la versión de SHAP, el resultado puede venir con una capa por clase; el código toma siempre la clase «moroso» (BAD = 1).
 
 ### Cómo probarlo (desde la raíz del repo)
-1. Copiar `explicacion.py` y `probar_shap.py` a `app/`, y reemplazar `app.py` y `DOCUMENTACION.md`.
-2. `python app/probar_shap.py`. Debe imprimir, para cada solicitud, el puntaje, el reconstruido por SHAP (iguales, diferencia ~1e-8 o menor), los factores que suben y bajan, y terminar con `OK: la explicación SHAP es coherente con el modelo.` También crea `app/ejemplo_waterfall.png`.
+1. Asegúrate de haber generado los artefactos del paso 2a.
+2. `python app/probar_shap.py`. Comprueba los cuatro modelos y debe terminar con `OK: la explicación SHAP es coherente con el modelo.` También crea `app/ejemplo_waterfall.png`.
 3. `streamlit run app/app.py` y comprobar que debajo del dictamen aparece el gráfico y las dos tablas, y que cambian al modificar los campos.
 
 ### Qué debe verse
@@ -149,15 +126,15 @@ Las filas de ejemplo salen de todo el CSV, así que algunas estuvieron en el ent
 - Subir `DELINQ`: la barra de `DELINQ` crece en rojo.
 - Un perfil de bajo riesgo (valores por defecto): predominan barras azules.
 
-### Qué no se pudo comprobar fuera del Codespace
-En el entorno donde se escribió el código no estaban instaladas `shap` ni LightGBM, así que el cálculo SHAP real y el dibujo del waterfall **solo se verifican ejecutando `probar_shap.py` en el Codespace**. Se probaron aquí el manejo de formas (2D y 3D), la tabla de factores y las etiquetas. Si aparece un error con la versión de `shap`, copiar el mensaje completo y el resultado de `pip show shap lightgbm`.
+### Valores mostrados
+Para la regresión logística, los valores del gráfico y la tabla están estandarizados, porque así los recibe ese estimador. Para los árboles se muestran los valores codificados e imputados que reciben sus estimadores.
 
 ---
 
 ## Paso 4 · Pruebas con solicitudes reales y casos de demostración
 
 ### Qué se hizo
-- `app/casos.py`: recorre las **1.136 solicitudes del conjunto de prueba** por el mismo camino del analista (datos crudos del CSV → `construir_fila` → modelo) y por el del notebook (matriz limpia → modelo).
+- `app/casos.py`: recorre las **1.136 solicitudes del conjunto de prueba** por el mismo camino del analista (datos crudos del CSV → `construir_fila` → modelo) y por el del notebook. `probar_casos.py` comprueba los cuatro artefactos.
 - `app/probar_casos.py`: tres pruebas automáticas (ver abajo).
 - `app/generar_casos_demo.py`: crea `app/casos_demo.csv` con 6 solicitudes reales **del conjunto de prueba**: un aprobado correcto, un rechazado correcto, un rechazado sin `DEBTINC`, un falso positivo, un falso negativo y un caso límite cerca del umbral.
 - `app/app.py`: nueva sección «Casos reales» en la barra lateral. Se elige un caso, se pulsa «Cargar en el formulario» y se rellenan todos los campos (incluidas las casillas «No disponible»). Si `casos_demo.csv` no existe, la sección simplemente no aparece.
@@ -165,7 +142,7 @@ En el entorno donde se escribió el código no estaban instaladas `shap` ni Ligh
 - `app/generar_requirements.py`: escribe `app/requirements.txt` con las versiones exactas instaladas (necesario para el despliegue).
 
 ### Por qué así
-1. **Probar el camino completo, no solo el modelo.** Que el modelo funcione en el notebook no garantiza que el simulador le pase bien los datos. La prueba 1 exige que ambos caminos den el mismo puntaje en **todas** las filas de prueba (diferencia < 1e-9) y que el AUC por el camino del simulador coincida con el del JSON. Si algo en `entrada.py` se desvía, esta prueba lo detecta.
+1. **Probar el camino completo, no solo el modelo.** Que el modelo funcione en el notebook no garantiza que el simulador le pase bien los datos. La prueba exige para cada modelo que ambos caminos den el mismo puntaje en **todas** las filas de prueba (diferencia < 1e-9) y que el AUC por el camino del simulador coincida con el JSON.
 2. **Casos solo del conjunto de prueba.** Las solicitudes que el modelo usó para entrenar saldrían con puntajes mejores de lo real y darían una demostración engañosa.
 3. **Se incluyen los errores del modelo.** Un falso positivo y un falso negativo son honestos y útiles: muestran que SHAP permite entender *por qué* el modelo se equivocó, y los tutores suelen preguntar por ellos.
 4. **Casos extremos que no deben romper la app:** solo el monto, valores absurdos, todo en cero, una ocupación nunca vista (el codificador la ignora) y `LOAN` vacío.
@@ -173,17 +150,16 @@ En el entorno donde se escribió el código no estaban instaladas `shap` ni Ligh
 6. **Los valores iniciales de los campos viven en `st.session_state`** (en lugar de `value=`), porque así el botón «Cargar» puede cambiarlos sin que Streamlit muestre avisos.
 
 ### Cómo ejecutarlo (desde la raíz del repo)
-1. Copiar los archivos nuevos a `app/` y reemplazar `app.py`, `entrada.py` y `DOCUMENTACION.md`.
-2. `python app/probar_entrada.py` → debe seguir diciendo `OK: construir_fila reproduce las 5677 filas…`.
-3. `python app/probar_casos.py` → la sección 1 debe mostrar `Filas de prueba: 1136`, una diferencia ~1e-16 y un AUC de 0,962. La sección 3 debe decir `OK, sube` en todas las líneas.
-4. `python app/generar_casos_demo.py` → imprime los 6 casos y crea `app/casos_demo.csv`.
-5. `python app/generar_requirements.py` → fija las versiones.
-6. `streamlit run app/app.py` → en la barra lateral aparece «Casos reales».
+1. `python app/probar_entrada.py` → debe seguir diciendo `OK: construir_fila reproduce las 5677 filas…`.
+2. `python app/probar_casos.py` → debe mostrar 1.136 filas y equivalencia con el notebook para cada modelo. La sección de comprobaciones de sentido evalúa el modelo predeterminado.
+3. `python app/generar_casos_demo.py` → imprime los 6 casos y crea `app/casos_demo.csv`.
+4. `python app/generar_requirements.py` → fija las versiones.
+5. `streamlit run app/app.py` → en la barra lateral aparece «Casos reales».
 
 ### Qué debe verse
 - Caso 1 (aprobado): puntaje bajo y barras azules en el waterfall.
 - Caso 3 (rechazado sin `DEBTINC`): la casilla «No disponible» de `DEBTINC` marcada y la barra «DEBTINC no disponible» en rojo.
 - Casos 4 y 5: el dictamen contradice la realidad indicada en el cuadro azul de la barra lateral.
 
-### Qué se probó aquí
-Con un modelo Random Forest como sustituto (LightGBM no estaba disponible), las tres pruebas pasaron y los 6 casos se generaron y son cargables. La pantalla de Streamlit y el botón «Cargar» no pudieron abrirse aquí, así que se verifican en el Codespace.
+### Cómo generar y verificar
+Ejecuta primero el notebook hasta la última celda de exportación. Luego `python app/probar_casos.py` valida los cuatro modelos y `python app/generar_casos_demo.py` genera los casos para la app.

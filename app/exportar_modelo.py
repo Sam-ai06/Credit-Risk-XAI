@@ -1,70 +1,24 @@
-"""
-PASO 2a · Exportar el modelo final para el simulador.
-
-Ejecutar desde la RAÍZ del repo (con la carpeta `models/` ya creada):
-    python app/exportar_modelo.py                         # usa "Light GBM (regularizado)"
-    python app/exportar_modelo.py "CatBoost (regularizado)"
-
-Por qué existe este script
---------------------------
-Los modelos del notebook `modelo-regresión.ipynb` solo existen en memoria mientras el notebook
-corre: no hay ningún .joblib/.pkl guardado en el repo (y es un entregable obligatorio). Además el
-preprocesado está en pasos sueltos (codificador, imputador, modelo), y el simulador necesita todo
-junto. Este script NO modifica los notebooks: repite exactamente sus pasos (mismos datos, misma
-semilla 865, mismo split 80/20, mismos hiperparámetros) y guarda UN solo Pipeline:
-
-    codificar (one-hot REASON/JOB) -> imputar DEBTINC (mediana de train) -> modelo
-
-Antes de guardar comprueba que sus probabilidades en test son IGUALES a las del procedimiento
-paso a paso del notebook. Si no coinciden, se detiene y no guarda nada.
-
-Los árboles no necesitan escalado, por eso el Pipeline no lo incluye (igual que el notebook).
-"""
+"""Exporta los estimadores ya entrenados en modelo-regresión.ipynb."""
 import json
 import sys
+from importlib import import_module
+from pathlib import Path
 
 import joblib
 import numpy as np
 import pandas as pd
 import sklearn
-from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.impute import SimpleImputer
 from sklearn.metrics import roc_auc_score, roc_curve
-from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder
+from sklearn.preprocessing import FunctionTransformer
+from sklearn.utils.validation import check_is_fitted
 
-SEMILLA = 865                       # la misma de los notebooks
+SEMILLA = 865
+TEST_SIZE = 0.20
 RUTA_DATOS = "outputs/hmeq_limpio.parquet"
-RUTA_MODELO = "models/modelo_final.joblib"
-RUTA_META = "models/modelo_final_meta.json"
-CATEGORICAS = ["REASON", "JOB"]
+RUTA_MODELOS = Path("models")
+RUTA_MANIFIESTO = "modelos_disponibles.json"
 NOMBRE_POR_DEFECTO = "Light GBM (regularizado)"
-
-
-def construir_modelos():
-    """Mismos hiperparámetros que las secciones 6 y 6.2 del notebook de modelos."""
-    from catboost import CatBoostClassifier   # se importan aquí para pedir solo lo que se usa
-    from lightgbm import LGBMClassifier
-    return {
-        "Random Forest (original)": lambda: RandomForestClassifier(
-            n_estimators=300, min_samples_leaf=5, class_weight="balanced", random_state=SEMILLA, n_jobs=-1),
-        "Light GBM (original)": lambda: LGBMClassifier(
-            n_estimators=300, learning_rate=0.05, class_weight="balanced", random_state=SEMILLA, verbosity=-1),
-        "CatBoost (original)": lambda: CatBoostClassifier(
-            iterations=300, learning_rate=0.05, depth=6, auto_class_weights="Balanced",
-            random_seed=SEMILLA, verbose=False),
-        "Random Forest (regularizado)": lambda: RandomForestClassifier(
-            n_estimators=300, max_depth=12, min_samples_leaf=15, max_features="sqrt",
-            class_weight="balanced", random_state=SEMILLA, n_jobs=-1),
-        "Light GBM (regularizado)": lambda: LGBMClassifier(
-            n_estimators=300, learning_rate=0.05, max_depth=5, num_leaves=15, min_child_samples=30,
-            reg_lambda=2.0, class_weight="balanced", random_state=SEMILLA, verbosity=-1),
-        "CatBoost (regularizado)": lambda: CatBoostClassifier(
-            iterations=300, learning_rate=0.05, depth=4, l2_leaf_reg=10.0, auto_class_weights="Balanced",
-            random_seed=SEMILLA, verbose=False),
-    }
 
 
 def cargar_parquet():
@@ -72,70 +26,179 @@ def cargar_parquet():
     return base["BAD"].astype("int8"), base.drop(columns=["BAD"]).copy()
 
 
-def metricas(y, prob):
-    fpr, tpr, _ = roc_curve(y, prob)
-    auc = roc_auc_score(y, prob)
+def _imputar_debtinc(datos, mediana):
+    if not isinstance(datos, pd.DataFrame):
+        raise TypeError("El preprocesador debe conservar un DataFrame de pandas.")
+    if "DEBTINC" not in datos.columns:
+        raise ValueError("El preprocesador no produjo la columna DEBTINC.")
+    resultado = datos.copy()
+    resultado["DEBTINC"] = resultado["DEBTINC"].fillna(mediana)
+    return resultado
+
+
+def _crear_pipeline(preprocesador, mediana, estimador, escalador, X_train):
+    imputador = FunctionTransformer(
+        _imputar_debtinc,
+        kw_args={"mediana": mediana},
+        validate=False,
+        feature_names_out="one-to-one",
+    ).set_output(transform="pandas")
+    imputador.fit(preprocesador.transform(X_train))
+    pasos = [
+        ("codificar", preprocesador),
+        ("imputar_debtinc", imputador),
+    ]
+    if escalador is not None:
+        pasos.append(("escalar", escalador))
+    pasos.append(("modelo", estimador))
+    pipeline = Pipeline(pasos)
+
+    # Pipeline expone feature_names_in_ desde su primer paso ya ajustado.
+    return pipeline
+
+
+def _probabilidad_bad(pipeline, datos):
+    clases = list(pipeline[-1].classes_)
+    if 1 not in clases:
+        raise ValueError("El estimador entrenado no contiene la clase BAD=1.")
+    return pipeline.predict_proba(datos)[:, clases.index(1)]
+
+
+def _metricas(y, probabilidad):
+    fpr, tpr, _ = roc_curve(y, probabilidad)
+    auc = roc_auc_score(y, probabilidad)
     return {"auc": float(auc), "gini": float(2 * auc - 1), "ks": float((tpr - fpr).max())}
 
 
-def exportar(nombre, modelos, cargar=cargar_parquet):
-    if nombre not in modelos:
-        raise SystemExit(f"Modelo desconocido: {nombre!r}. Opciones: {list(modelos)}")
-    y, X = cargar()
-    X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.20, stratify=y, random_state=SEMILLA, shuffle=True)
-
-    # --- Procedimiento del notebook, paso a paso (referencia para comprobar equivalencia) ---------
-    pre = ColumnTransformer([("ohe", OneHotEncoder(sparse_output=False, handle_unknown="ignore", drop="first"),
-                              CATEGORICAS)], remainder="passthrough",
-                            verbose_feature_names_out=False).set_output(transform="pandas")
-    A, B = pre.fit_transform(X_tr), pre.transform(X_te)
-    imp = SimpleImputer(strategy="median")
-    A[["DEBTINC"]] = imp.fit_transform(A[["DEBTINC"]])
-    B[["DEBTINC"]] = imp.transform(B[["DEBTINC"]])
-    referencia = modelos[nombre]().fit(A, y_tr)
-    prob_ref = referencia.predict_proba(B)[:, 1]
-
-    # --- Pipeline único que se guardará ---------------------------------------------------------
-    # SimpleImputer sobre toda la tabla: solo DEBTINC tiene nulos, el resto queda igual y el
-    # orden de columnas es el mismo que en el notebook.
-    pipeline = Pipeline([
-        ("codificar", ColumnTransformer([("ohe", OneHotEncoder(sparse_output=False, handle_unknown="ignore",
-                                                               drop="first"), CATEGORICAS)],
-                                        remainder="passthrough", verbose_feature_names_out=False
-                                        ).set_output(transform="pandas")),
-        ("imputar", SimpleImputer(strategy="median").set_output(transform="pandas")),
-        ("modelo", modelos[nombre]()),
-    ])
-    pipeline.fit(X_tr, y_tr)
-    prob_pipe = pipeline.predict_proba(X_te)[:, 1]
-
-    if not np.allclose(prob_ref, prob_pipe, atol=1e-9):
-        raise SystemExit("El Pipeline NO reproduce las probabilidades del procedimiento del notebook. No se guarda.")
-    print(f"Comprobación OK: el Pipeline reproduce al notebook en las {len(X_te)} filas de test.")
-
-    m_te, m_tr = metricas(y_te, prob_pipe), metricas(y_tr, pipeline.predict_proba(X_tr)[:, 1])
-    meta = {
-        "modelo": nombre, "semilla": SEMILLA, "datos": RUTA_DATOS,
-        "filas_train": int(len(X_tr)), "filas_test": int(len(X_te)),
-        "columnas_entrada": list(pipeline.feature_names_in_),
-        "columnas_modelo": list(pipeline[:-1].get_feature_names_out()),
-        "metricas_test": m_te, "metricas_train": m_tr,
-        "umbral": 0.5,   # PENDIENTE: el equipo debe decidirlo (ver DOCUMENTACION.md)
-        "versiones": {"python": sys.version.split()[0], "scikit-learn": sklearn.__version__,
-                      "pandas": pd.__version__, "numpy": np.__version__},
+def _versiones():
+    versiones = {
+        "python": sys.version.split()[0],
+        "scikit-learn": sklearn.__version__,
+        "pandas": pd.__version__,
+        "numpy": np.__version__,
     }
     for lib in ("lightgbm", "catboost", "shap"):
         try:
-            meta["versiones"][lib] = __import__(lib).__version__
+            versiones[lib] = getattr(import_module(lib), "__version__", "desconocida")
         except ImportError:
             pass
-    joblib.dump(pipeline, RUTA_MODELO)
-    with open(RUTA_META, "w", encoding="utf-8") as f:
-        json.dump(meta, f, ensure_ascii=False, indent=2)
-    print(f"Guardado: {RUTA_MODELO} y {RUTA_META}")
-    print(f"AUC test {m_te['auc']:.3f} | Gini {m_te['gini']:.3f} | KS {m_te['ks']:.3f} (AUC train {m_tr['auc']:.3f})")
-    return pipeline, meta
+    return versiones
+
+
+def _ponderacion_clases(estimador):
+    parametros = estimador.get_params(deep=False)
+    if parametros.get("class_weight") is not None:
+        return {"parametro": "class_weight", "valor": parametros["class_weight"]}
+    if parametros.get("auto_class_weights") is not None:
+        return {"parametro": "auto_class_weights", "valor": parametros["auto_class_weights"]}
+    return None
+
+
+def exportar_modelos(
+    modelos,
+    preprocesador,
+    imputer,
+    X_train,
+    X_test,
+    y_train,
+    y_test,
+    semilla=SEMILLA,
+    test_size=TEST_SIZE,
+    directorio=RUTA_MODELOS,
+):
+    """Guarda Pipelines con los objetos ya ajustados y valida la equivalencia en test.
+
+    Cada entrada de ``modelos`` contiene ``slug``, ``estimador``,
+    ``probabilidades_test`` y, opcionalmente, ``escalador``.
+    """
+    if not modelos:
+        raise ValueError("No se recibieron modelos entrenados para exportar.")
+    slugs = [configuracion.get("slug") for configuracion in modelos.values()]
+    if any(not isinstance(slug, str) or not slug or Path(slug).name != slug for slug in slugs):
+        raise ValueError("Cada modelo requiere un slug de archivo válido.")
+    if len(slugs) != len(set(slugs)):
+        raise ValueError("Los slugs de modelos deben ser únicos.")
+
+    check_is_fitted(preprocesador)
+    check_is_fitted(imputer)
+    mediana = float(np.asarray(imputer.statistics_).ravel()[0])
+    if not np.isfinite(mediana):
+        raise ValueError("La mediana ajustada para DEBTINC no es válida.")
+
+    directorio = Path(directorio)
+    directorio.mkdir(parents=True, exist_ok=True)
+    entradas = []
+    resultados = {}
+    versiones = _versiones()
+
+    for nombre, configuracion in modelos.items():
+        estimador = configuracion["estimador"]
+        check_is_fitted(estimador)
+        escalador = configuracion.get("escalador")
+        if escalador is not None:
+            check_is_fitted(escalador)
+        pipeline = _crear_pipeline(
+            preprocesador,
+            mediana,
+            estimador,
+            escalador,
+            X_train,
+        )
+        prob_test = _probabilidad_bad(pipeline, X_test)
+        referencia = np.asarray(configuracion["probabilidades_test"])
+        if referencia.shape != prob_test.shape or not np.allclose(prob_test, referencia, atol=1e-9):
+            raise ValueError(
+                f"El Pipeline de {nombre} no reproduce las probabilidades del notebook en test."
+            )
+
+        slug = configuracion["slug"]
+        archivo_modelo = f"{slug}.joblib"
+        archivo_meta = f"{slug}_meta.json"
+        metricas_test = _metricas(y_test, prob_test)
+        metricas_train = _metricas(y_train, _probabilidad_bad(pipeline, X_train))
+        meta = {
+            "modelo": nombre,
+            "archivo": archivo_modelo,
+            "semilla": int(semilla),
+            "test_size": float(test_size),
+            "datos": RUTA_DATOS,
+            "filas_train": int(len(X_train)),
+            "filas_test": int(len(X_test)),
+            "columnas_entrada": list(pipeline.feature_names_in_),
+            "columnas_modelo": list(preprocesador.get_feature_names_out()),
+            "metricas_test": metricas_test,
+            "metricas_train": metricas_train,
+            "ponderacion_clases": _ponderacion_clases(estimador),
+            "umbral": 0.5,
+            "versiones": versiones,
+        }
+
+        joblib.dump(pipeline, directorio / archivo_modelo)
+        with (directorio / archivo_meta).open("w", encoding="utf-8") as salida:
+            json.dump(meta, salida, ensure_ascii=False, indent=2)
+        entradas.append({
+            "nombre": nombre,
+            "archivo": archivo_modelo,
+            "metadatos": archivo_meta,
+        })
+        resultados[nombre] = (pipeline, meta)
+        print(
+            f"{nombre}: equivalencia en {len(X_test)} filas de test; "
+            f"AUC {metricas_test['auc']:.3f}"
+        )
+
+    nombres = [entrada["nombre"] for entrada in entradas]
+    manifiesto = {
+        "modelo_predeterminado": NOMBRE_POR_DEFECTO if NOMBRE_POR_DEFECTO in nombres else nombres[0],
+        "modelos": entradas,
+    }
+    with (directorio / RUTA_MANIFIESTO).open("w", encoding="utf-8") as salida:
+        json.dump(manifiesto, salida, ensure_ascii=False, indent=2)
+    print(f"Manifiesto y {len(entradas)} modelos guardados en {directorio}.")
+    return resultados
 
 
 if __name__ == "__main__":
-    exportar(sys.argv[1] if len(sys.argv) > 1 else NOMBRE_POR_DEFECTO, construir_modelos())
+    raise SystemExit(
+        "Este módulo ya no entrena modelos. Ejecuta las celdas del notebook y su celda final de exportación."
+    )

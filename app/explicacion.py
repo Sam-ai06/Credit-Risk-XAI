@@ -3,10 +3,11 @@ PASO 3 · Explicación SHAP de una solicitud (sin Streamlit, para poder probarlo
 
 Cómo se lee: SHAP reparte la diferencia entre el valor base (el puntaje «promedio» del modelo) y el
 puntaje de ESTE solicitante entre las variables. Cada barra suma (sube el riesgo) o resta (lo baja).
-Está en escala de log-odds, la escala interna del modelo: puntaje = 1 / (1 + e^-(base + suma de barras)).
+La escala es log-odds para regresión logística y boosting, y la salida directa para Random Forest.
 """
 import numpy as np
 import pandas as pd
+from sklearn.linear_model import LogisticRegression
 
 from prediccion import alinear
 
@@ -17,30 +18,42 @@ def etiqueta(nombre):
 
 
 def crear_explicador(modelo):
-    """TreeExplainer sobre el último paso del Pipeline (el modelo de árboles). `shap` se importa aquí
-    para que el resto de la app funcione aunque shap no esté instalado."""
+    """Crea un explicador SHAP adecuado para el estimador final del Pipeline."""
     import shap
-    return shap.TreeExplainer(modelo[-1])
+    estimador = modelo[-1]
+    if isinstance(estimador, LogisticRegression):
+        fondo = np.zeros((1, estimador.coef_.shape[1]))
+        return shap.LinearExplainer(estimador, fondo)
+    return shap.TreeExplainer(estimador)
 
 
 def explicar(modelo, explicador, fila):
     """
     Calcula la explicación SHAP de UNA fila (la misma que usa `evaluar`).
-    Se aplica `modelo[:-1]` (codificar + imputar) para que SHAP vea lo que ve el modelo de árboles.
+    Se aplica todo el preprocesamiento del Pipeline antes de calcular los valores SHAP.
     """
-    X = modelo[:-1].transform(alinear(modelo, fila))
+    X_transformado = modelo[:-1].transform(alinear(modelo, fila))
+    if isinstance(X_transformado, pd.DataFrame):
+        X = X_transformado
+    else:
+        nombres = modelo[:-1].get_feature_names_out()
+        X = pd.DataFrame(X_transformado, columns=nombres)
     exp = explicador(X)
     vals, base = np.asarray(exp.values), np.asarray(exp.base_values)
-    if vals.ndim == 3:                      # algunos modelos devuelven una capa por clase: usamos BAD = 1
+    salida_por_clase = vals.ndim == 3
+    if salida_por_clase:                    # algunos clasificadores devuelven una capa por clase
         vals = vals[:, :, 1]
         base = base[:, 1] if base.ndim == 2 else base
     v, b = vals[0], float(np.ravel(base)[0])
+    salida = b + v.sum()
+    escala = "salida del modelo" if salida_por_clase else "log-odds"
     return {
         "nombres": [etiqueta(c) for c in X.columns],
         "shap": v,
         "base": b,
         "datos": X.iloc[0].to_numpy(dtype=float),
-        "puntaje_reconstruido": float(1.0 / (1.0 + np.exp(-(b + v.sum())))),
+        "escala": escala,
+        "puntaje_reconstruido": float(salida if salida_por_clase else 1.0 / (1.0 + np.exp(-salida))),
     }
 
 
@@ -57,8 +70,9 @@ def figura_waterfall(res, max_display=10):
 
 def tabla_factores(res, k=5):
     """Devuelve (suben, bajan): los k factores que más suben y los k que más bajan el riesgo."""
-    t = pd.DataFrame({"Factor": res["nombres"], "Valor": res["datos"], "Impacto (log-odds)": res["shap"]})
-    t = t[t["Impacto (log-odds)"] != 0]
-    suben = t[t["Impacto (log-odds)"] > 0].nlargest(k, "Impacto (log-odds)").reset_index(drop=True)
-    bajan = t[t["Impacto (log-odds)"] < 0].nsmallest(k, "Impacto (log-odds)").reset_index(drop=True)
+    impacto = f"Impacto ({res['escala']})"
+    t = pd.DataFrame({"Factor": res["nombres"], "Valor": res["datos"], impacto: res["shap"]})
+    t = t[t[impacto] != 0]
+    suben = t[t[impacto] > 0].nlargest(k, impacto).reset_index(drop=True)
+    bajan = t[t[impacto] < 0].nsmallest(k, impacto).reset_index(drop=True)
     return suben, bajan

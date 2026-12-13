@@ -1,0 +1,25 @@
+{
+  "modelo_predeterminado": "Light GBM (regularizado)",
+  "modelos": [
+    {
+      "nombre": "Regresión logística tradicional",
+      "archivo": "regresion-logistica-tradicional.joblib",
+      "metadatos": "regresion-logistica-tradicional_meta.json"
+    },
+    {
+      "nombre": "Random Forest (regularizado)",
+      "archivo": "random-forest-regularizado.joblib",
+      "metadatos": "random-forest-regularizado_meta.json"
+    },
+    {
+      "nombre": "Light GBM (regularizado)",
+      "archivo": "light-gbm-regularizado.joblib",
+      "metadatos": "light-gbm-regularizado_meta.json"
+    },
+    {
+      "nombre": "CatBoost (regularizado)",
+      "archivo": "catboost-regularizado.joblib",
+      "metadatos": "catboost-regularizado_meta.json"
+    }
+  ]
+}
